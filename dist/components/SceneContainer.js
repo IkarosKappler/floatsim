@@ -30,7 +30,7 @@ var __importStar = (this && this.__importStar) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SceneContainer = void 0;
 var THREE = __importStar(require("three"));
-var FirstPersonControls_js_1 = require("three/examples/jsm/controls/FirstPersonControls.js");
+var SubmarineControls_1 = require("./SubmarineControls");
 var Stats_1 = require("../Stats");
 var PerlinTerrain_1 = require("./environment/PerlinTerrain");
 var HudComponent_1 = require("./hud/HudComponent");
@@ -174,18 +174,13 @@ var SceneContainer = /** @class */ (function () {
         // Finally we want to be able to rotate the whole scene with the mouse:
         // add an orbit control helper.
         var _self = this;
-        var fpcDefaultZero = Math.PI * 0.5;
-        var firstPersonControls = new FirstPersonControls_js_1.FirstPersonControls(this.camera, this.renderer.domElement);
-        firstPersonControls.movementSpeed = 35; // 50;
-        firstPersonControls.lookSpeed = 0.05;
-        // firstPersonControls.noFly = true;
-        firstPersonControls.lookVertical = true;
-        firstPersonControls.constrainVertical = true;
-        // PI/2.0 is the middle
-        // Map [min,max] to [PI,0]
-        firstPersonControls.verticalMin = this.tweakParams.minShipUpAngle + fpcDefaultZero;
-        firstPersonControls.verticalMax = this.tweakParams.maxShipUpAngle + fpcDefaultZero;
-        this.controls = firstPersonControls;
+        // Physics based submarine controls (thrust, drag, buoyancy, inclination).
+        var submarineControls = new SubmarineControls_1.SubmarineControls(this.camera, this.renderer.domElement, {
+            minPitch: this.tweakParams.minShipUpAngle,
+            maxPitch: this.tweakParams.maxShipUpAngle
+        });
+        submarineControls.getGroundHeight = function (x, z) { return _this.getGroundDepthAt(x, z, terrain); };
+        this.controls = submarineControls;
         this.stats = new Stats_1.Stats.Stats();
         document.querySelector("body").appendChild(this.stats.domElement);
         this.hudData = {
@@ -221,7 +216,7 @@ var SceneContainer = /** @class */ (function () {
                 var deltaTime = _this.clock.getDelta();
                 var elapsedTime = _self.clock.getElapsedTime();
                 _this.fogHandler.updateFogColor();
-                firstPersonControls.update(deltaTime);
+                submarineControls.update(deltaTime);
                 _this.stats.update();
                 for (var i in updateables) {
                     updateables[i].update(elapsedTime, deltaTime);
@@ -267,13 +262,6 @@ var SceneContainer = /** @class */ (function () {
         this.addGeometer(terrain);
         window.addEventListener("resize", function () {
             _self.onWindowResize();
-        });
-        // Enable and disable mouse controls when mouse leaves/re-enters the screen.
-        this.renderer.domElement.addEventListener("mouseleave", function () {
-            _self.controls.enabled = false;
-        });
-        this.renderer.domElement.addEventListener("mouseenter", function () {
-            _self.controls.enabled = true;
         });
         // Call the rendering function. This will cause and infinite recursion (we want
         // that here, because the animation shall run forever).
@@ -658,9 +646,6 @@ var SceneContainer = /** @class */ (function () {
         this.cockpitScene.updateSize(window.innerWidth, window.innerHeight);
         // this.hud.setHudSize(this.renderer.domElement.width, this.renderer.domElement.height);
         this.hud.updateSize(this.renderer.domElement.width, this.renderer.domElement.height);
-        if (this.controls.hasOwnProperty("handleResize")) {
-            this.controls.handleResize();
-        }
     };
     return SceneContainer;
 }());

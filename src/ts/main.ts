@@ -43,6 +43,11 @@ globalThis.addEventListener("load", () => {
 
   console.log(TweakPane);
   const pane = new window["Tweakpane"].Pane({ title: "Params" }) as TweakPane.Pane;
+  // Submarine speed (set speed via W/S, scale 0..10, negative = reverse)
+  const speedFolder = pane.addFolder({ title: "Speed" });
+  speedFolder.addMonitor(sceneContainer.controls, "setSpeed", { label: "set speed", format: (v: number) => v.toFixed(0) });
+  speedFolder.addMonitor(sceneContainer.controls, "currentSpeed", { label: "speed", format: (v: number) => v.toFixed(1) });
+  speedFolder.addMonitor(sceneContainer.controls, "currentSpeed", { label: "speed graph", view: "graph", min: -3, max: 12 });
   pane.addInput(sceneContainer.tweakParams, "compassZ", {
     min: -150,
     max: 150

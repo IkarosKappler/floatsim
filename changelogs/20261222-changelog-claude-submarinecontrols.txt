@@ -1,0 +1,74 @@
+
+# 1
+W and S now change a set speed one step at a time. The sub then speeds up or slows down by itself until it reaches that speed and holds it there. The Params panel shows both the set speed and the actual speed.
+
+I tested it in headless Chrome:
+
+What I did	What happened
+Pressed W four times	The sub reached speed 4.3 after about 3 s and held 4.0
+Held W	It climbed to the set speed of 10 and settled at 10.0
+Pressed S twelve times	It slowed, reversed, and held −2
+How it works
+
+Scale: the speed runs from 0 (stop) to 10. One step is 2.5 world units per second, so 10 is the old top speed.
+Reverse: I allowed the set speed to go down to −3 so you can still back away from things. If you'd rather have 0–10 only, set minSetSpeed: 0.
+Keys: each press of W/S (or ↑/↓) changes the set speed by one. Holding the key keeps stepping about every 0.35 s.
+Motor: it pushes harder the further the sub is from the set speed and eases off as it gets close. It still takes a moment to spin up, and the speed overshoots a little before settling.
+Boost: Shift still works and temporarily pushes the target to 1.8× the set speed, so the displayed speed can go above 10 while you hold it.
+Params panel: a new "Speed" folder at the top shows the set speed, the current speed (one decimal) and a live speed graph. I put it first because at the bottom it was hidden below the long list of other settings.
+
+Code changes
+
+SubmarineControls.ts: added setSpeed, a currentSpeed value, changeSetSpeed(), and new settings (unitsPerSpeedStep, minSetSpeed/maxSetSpeed, speedStepRepeatDelay, speedControlGain).
+main.ts: added the Speed folder to the panel.
+I recompiled with no errors.
+Your changelog file 20261222-changelog-claude-submarinecontrols.txt still says W/S give forward and reverse thrust. I didn't edit it. Nothing is committed yet.
+
+# 0
+What it does now (new file SubmarineControls.ts):
+
+Inertia: the motor takes a moment to speed up and slow down, and the sub keeps drifting after you release a key.
+
+Water drag: the hull moves easily forward but resists moving sideways or up and down. After a turn, its direction of travel slowly catches up with where the nose points, so it sweeps through curves instead of turning on the spot.
+
+Buoyancy: a ballast tank fills or empties gradually and slowly settles back to neutral when you release the key. Weak, slowly changing currents and a slight up-and-down movement keep it floating even when idle.
+
+Inclination:
+
+It banks into turns, more at higher speed (about 14° at full speed).
+It leans toward the side you strafe to.
+The nose lifts when you speed up or rise, and dips when you slow down or reverse.
+It rocks gently when slow.
+These movements overshoot a little before settling.
+
+Self-righting: the nose slowly returns to level when you aren't steering. It's still limited by your minShipUpAngle / maxShipUpAngle.
+
+Ground contact: it bumps softly off the terrain instead of flying through it, and it can't go above the water surface.
+
+Controls (by key position, so they work the same on a German keyboard):
+
+Key	Action
+W / S or ↑ / ↓	Forward / reverse
+A / D or ← / →	Turn left / right
+Q / E	Strafe left / right
+R or Space	Rise
+F or C	Sink
+T / G	Nose up / down
+Shift	Boost
+Left-mouse drag	Steer
+H, P, N and K still do what they did before.
+
+Other changes:
+
+SceneContainer.ts now uses the new controller. I removed the old mouse-leave/enter toggle and the resize hook, which only mattered for mouse-look.
+I added components/SubmarineControls.js to dist/main.html before SceneContainer.js, because your script loader needs that order.
+I recompiled with tsc; there were no errors.
+Things to know:
+
+The HUD "Angle" readout and the horizon include the visual nose tilt and rocking, so they move slightly while you accelerate. If you'd rather they show only the steered pitch, getShipVerticalInclination() can read controls.pitch instead.
+All the tuning values are in one params object, so you can change them in the constructor call or add them to your Tweakpane panel.
+During testing the intro text screen threw "Uncaught (in promise)" errors from Typewriter.js. That's in your existing intro code, which I didn't touch.
+Nothing is committed yet.
+
+
+

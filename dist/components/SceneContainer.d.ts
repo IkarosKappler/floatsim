@@ -4,8 +4,7 @@
  * @version 1.0.0
  */
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { FirstPersonControls } from "three/examples/jsm/controls/FirstPersonControls.js";
+import { SubmarineControls } from "./SubmarineControls";
 import { Stats } from "../Stats";
 import { PerlinTerrain } from "./environment/PerlinTerrain";
 import { HudComponent } from "./hud/HudComponent";
@@ -21,7 +20,7 @@ export declare class SceneContainer implements ISceneContainer {
     readonly renderer: THREE.WebGLRenderer;
     readonly rendererSize: Size2Immutable;
     readonly stats: Stats;
-    readonly controls: OrbitControls | FirstPersonControls;
+    readonly controls: SubmarineControls;
     readonly cockpitScene: CockpitScene;
     readonly hud: HudComponent;
     readonly fogHandler: FogHandler;

@@ -5,8 +5,7 @@
  */
 
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { FirstPersonControls } from "three/examples/jsm/controls/FirstPersonControls.js";
+import { SubmarineControls } from "./SubmarineControls";
 import { Stats } from "../Stats";
 import { PerlinTerrain } from "./environment/PerlinTerrain";
 import { HudComponent } from "./hud/HudComponent";
@@ -47,7 +46,7 @@ export class SceneContainer implements ISceneContainer {
   readonly renderer: THREE.WebGLRenderer;
   readonly rendererSize: Size2Immutable;
   readonly stats: Stats;
-  readonly controls: OrbitControls | FirstPersonControls;
+  readonly controls: SubmarineControls;
   readonly cockpitScene: CockpitScene;
   readonly hud: HudComponent;
   readonly fogHandler: FogHandler;
@@ -224,20 +223,14 @@ export class SceneContainer implements ISceneContainer {
     // add an orbit control helper.
     var _self = this;
 
-    const fpcDefaultZero = Math.PI * 0.5;
+    // Physics based submarine controls (thrust, drag, buoyancy, inclination).
+    const submarineControls = new SubmarineControls(this.camera, this.renderer.domElement, {
+      minPitch: this.tweakParams.minShipUpAngle,
+      maxPitch: this.tweakParams.maxShipUpAngle
+    });
+    submarineControls.getGroundHeight = (x: number, z: number) => this.getGroundDepthAt(x, z, terrain);
 
-    const firstPersonControls = new FirstPersonControls(this.camera, this.renderer.domElement);
-    firstPersonControls.movementSpeed = 35; // 50;
-    firstPersonControls.lookSpeed = 0.05;
-    // firstPersonControls.noFly = true;
-    firstPersonControls.lookVertical = true;
-    firstPersonControls.constrainVertical = true;
-    // PI/2.0 is the middle
-    // Map [min,max] to [PI,0]
-    firstPersonControls.verticalMin = this.tweakParams.minShipUpAngle + fpcDefaultZero;
-    firstPersonControls.verticalMax = this.tweakParams.maxShipUpAngle + fpcDefaultZero;
-
-    this.controls = firstPersonControls;
+    this.controls = submarineControls;
 
     this.stats = new (Stats as any).Stats();
     document.querySelector("body").appendChild(this.stats.domElement);
@@ -281,7 +274,7 @@ export class SceneContainer implements ISceneContainer {
         let elapsedTime = _self.clock.getElapsedTime();
 
         this.fogHandler.updateFogColor();
-        firstPersonControls.update(deltaTime);
+        submarineControls.update(deltaTime);
         this.stats.update();
         for (var i in updateables) {
           updateables[i].update(elapsedTime, deltaTime);
@@ -339,13 +332,6 @@ export class SceneContainer implements ISceneContainer {
 
     window.addEventListener("resize", () => {
       _self.onWindowResize();
-    });
-    // Enable and disable mouse controls when mouse leaves/re-enters the screen.
-    this.renderer.domElement.addEventListener("mouseleave", () => {
-      _self.controls.enabled = false;
-    });
-    this.renderer.domElement.addEventListener("mouseenter", () => {
-      _self.controls.enabled = true;
     });
 
     // Call the rendering function. This will cause and infinite recursion (we want
@@ -786,9 +772,5 @@ export class SceneContainer implements ISceneContainer {
     this.cockpitScene.updateSize(window.innerWidth, window.innerHeight);
     // this.hud.setHudSize(this.renderer.domElement.width, this.renderer.domElement.height);
     this.hud.updateSize(this.renderer.domElement.width, this.renderer.domElement.height);
-
-    if (this.controls.hasOwnProperty("handleResize")) {
-      (this.controls as FirstPersonControls).handleResize();
-    }
   }
 }
