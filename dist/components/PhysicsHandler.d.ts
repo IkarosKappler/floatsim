@@ -32,8 +32,11 @@ export declare class PhysicsHandler {
     /**
      * This function must be called on each main render cycle. It
      * will calculate the next frame in the physics simulation.
+     *
+     * @param {number} deltaTime - The seconds since the last frame (from the main loop). Do not
+     *                             call clock.getDelta() here: it resets the shared clock.
      */
-    render(): void;
+    render(deltaTime: number): void;
     private updatePhysics;
     private initPhysics;
 }

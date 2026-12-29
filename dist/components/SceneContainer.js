@@ -1,8 +1,20 @@
 "use strict";
 /**
- * @author  Ikaros Kappler
- * @date    2023-03-07
- * @version 1.0.0
+ * The central container of the game. It creates the parts of the game, wires them
+ * together and owns the game state (running, paused, chapter ended, docking).
+ *
+ * The work itself is done by the parts:
+ *  - GameLoop          one clock read and one time step per frame for all systems
+ *  - GameWorld         scene, lights, endless terrain, ground height lookups
+ *  - HudDataProvider   creates and updates the HUD data
+ *  - LevelLoader       models, nav buoys, nav points, geometer, chapter
+ *
+ * The public fields and methods are kept, so other components can keep using them.
+ *
+ * @author   Ikaros Kappler
+ * @date     2023-03-07
+ * @modified 2026-12-29 Split into GameLoop, GameWorld, HudDataProvider and LevelLoader.
+ * @version  2.0.0
  */
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -32,49 +44,106 @@ exports.SceneContainer = void 0;
 var THREE = __importStar(require("three"));
 var SubmarineControls_1 = require("./SubmarineControls");
 var Stats_1 = require("../Stats");
-var TerrainManager_1 = require("./environment/TerrainManager");
 var HudComponent_1 = require("./hud/HudComponent");
 var FogHandler_1 = require("./environment/FogHandler");
 var PhysicsHandler_1 = require("./PhysicsHandler");
 var AudioPlayer_1 = require("../utils/AudioPlayer");
 var FloatingParticles_1 = require("./environment/FloatingParticles");
-var ObjFileHandler_1 = require("../io/ObjFileHandler");
-var ColladaFileHandler_1 = require("../io/ColladaFileHandler");
 var CockpitScene_1 = require("./cockpit/CockpitScene");
-var FbxFileHandler_1 = require("../io/FbxFileHandler");
 var GameLogicManager_1 = require("../gamelogic/GameLogicManager");
 var MessageBox_1 = require("../dom/MessageBox");
 var GameListeners_1 = require("../utils/GameListeners");
-var Helpers_1 = require("../utils/Helpers");
-var MediaStorage_1 = require("../io/MediaStorage");
-var Chatper00_1 = require("../gamelogic/chapters/Chatper00");
+var GameLoop_1 = require("./GameLoop");
+var GameWorld_1 = require("./GameWorld");
+var HudDataProvider_1 = require("./hud/HudDataProvider");
+var LevelLoader_1 = require("../gamelogic/LevelLoader");
 var SceneContainer = /** @class */ (function () {
-    // Example cube
-    // cube: THREE.Mesh;
     function SceneContainer(params) {
         var _this = this;
         this.isGameRunning = false;
         this.isGamePaused = false;
-        this.targetPositionA = null;
         this.clock = new THREE.Clock();
-        this.scene = new THREE.Scene();
-        this.collidableMeshes = [];
-        this.terrainSegments = [];
         this.navpoints = [];
         this.rendererSize = { width: window.innerWidth, height: window.innerHeight };
         this.gameListeners = new GameListeners_1.GameListeners();
-        this.sceneData = {
+        this.sceneData = SceneContainer.makeSceneData(params);
+        this.tweakParams = SceneContainer.makeTweakParams(params);
+        // --- Renderer and camera ---
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.autoClear = false;
+        this.renderer.shadowMap.enabled = !params.getBoolean("disableShadows", false);
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(this.renderer.domElement);
+        this.camera = new THREE.PerspectiveCamera(this.tweakParams.cameraFov, window.innerWidth / window.innerHeight, 1, 10000);
+        // --- World (scene, lights, terrain) ---
+        this.world = new GameWorld_1.GameWorld(this.sceneData);
+        this.scene = this.world.scene;
+        this.collidableMeshes = this.world.collidableMeshes;
+        this.terrainSegments = this.world.terrainSegments;
+        var terrain = this.world.centerTerrain;
+        this.fogHandler = new FogHandler_1.FogHandler(this);
+        this.scene.background = new THREE.Color(this.fogHandler.fogNormalColor);
+        this.scene.fog = new THREE.FogExp2(this.fogHandler.fogNormalColor.getHex(), this.tweakParams.fogDensity);
+        // Initial camera position: look at the first nav buoy
+        this.levelLoader = new LevelLoader_1.LevelLoader(this, this.world);
+        this.camera.position.set(275, 75 + this.sceneData.initialDepth, 275);
+        this.camera.lookAt(this.levelLoader.targetPositionA);
+        // To get the cockpit visible we also need to add the camera to the scene
+        this.scene.add(this.camera);
+        // --- Cockpit and HUD ---
+        this.cockpitScene = new CockpitScene_1.CockpitScene(this, this.renderer.domElement.width, this.renderer.domElement.height);
+        this.hud = new HudComponent_1.HudComponent(this.renderer.domElement.width, this.renderer.domElement.height, new THREE.Color(params.getString("hudColor", "#00c868")), new THREE.Color(params.getString("hudWarningColor", "#c88800")));
+        // --- Submarine controls (thrust, drag, buoyancy, inclination) ---
+        this.controls = new SubmarineControls_1.SubmarineControls(this.camera, this.renderer.domElement, {
+            minPitch: this.tweakParams.minShipUpAngle,
+            maxPitch: this.tweakParams.maxShipUpAngle
+        });
+        this.controls.getGroundHeight = function (x, z) { return _this.getGroundDepthAt(x, z); };
+        this.stats = new Stats_1.Stats.Stats();
+        document.body.appendChild(this.stats.domElement);
+        this.hudDataProvider = new HudDataProvider_1.HudDataProvider(params, this.camera, this.controls, function (x, z) {
+            return _this.getGroundDepthAt(x, z);
+        });
+        this.hudData = this.hudDataProvider.hudData;
+        // --- Floating particles ---
+        var updateables = [];
+        var particleDensity = 0.00001;
+        // TODO: terrain.bounds is always at (0,0,0), the initialDepth is ignored!
+        var particleBounds = terrain.bounds.clone();
+        particleBounds.min.y += this.sceneData.initialDepth;
+        particleBounds.max.y += this.sceneData.initialDepth;
+        updateables.push(new FloatingParticles_1.FloatingParticles(this, "resources/img/particle-a-256.png", particleBounds, particleDensity));
+        updateables.push(new FloatingParticles_1.FloatingParticles(this, "resources/img/particle-b-256.png", particleBounds, particleDensity));
+        // --- Game logic and level content ---
+        this.gameLogicManager = new GameLogicManager_1.GameLogicManager(this);
+        this.messageBox = new MessageBox_1.MessageBox();
+        this.levelLoader.load(params).catch(function (error) {
+            console.error("[SceneContainer] Failed to load the level content.", error);
+        });
+        // The Ammo.js physics demo (its own hidden terrain plus falling test objects) is not used
+        // by the game yet. Enable it with the URL param `physicsDemo=true`.
+        this.physicsHandler = params.getBoolean("physicsDemo", false) ? new PhysicsHandler_1.PhysicsHandler(this, terrain) : null;
+        window.addEventListener("resize", function () { return _this.onWindowResize(); });
+        this.onWindowResize();
+        // --- The main loop ---
+        this.gameLoop = new GameLoop_1.GameLoop(this.clock, function () { return _this.tweakParams.isRendering; });
+        this.registerFrameSystems(updateables);
+        this.initializationPromise = Promise.all([
+            // Start rendering (after the physics engine was started, if enabled).
+            (this.physicsHandler ? this.physicsHandler.start() : Promise.resolve(true)).then(function () { return _this.gameLoop.start(); }),
+            // Only after the "Start" button was hit (user interaction) audio can play.
+            this.initializeAudio()
+        ]);
+    } // END constructor
+    SceneContainer.makeSceneData = function (params) {
+        return {
             initialDepth: params.getNumber("initialDepth", -898.0),
-            deepFogDepth: {
-                max: -1200,
-                min: -2000
-            },
-            highFogDepth: {
-                max: -100,
-                min: -500
-            }
+            deepFogDepth: { max: -1200, min: -2000 },
+            highFogDepth: { max: -100, min: -500 }
         };
-        this.tweakParams = {
+    };
+    SceneContainer.makeTweakParams = function (params) {
+        return {
             sonarX: 0,
             sonarY: 0,
             sonarZ: 0,
@@ -97,209 +166,51 @@ var SceneContainer = /** @class */ (function () {
             cameraFov: 30,
             fogDensity: 0.005
         };
-        // Initialize a new THREE renderer (you are also allowed
-        // to pass an existing canvas for rendering).
-        var rendererOptions = {
-            // logarithmicDepthBuffer: true,  // Test for particles with alpha
-            // alpha: true,
-            antialias: true
-        };
-        this.renderer = new THREE.WebGLRenderer(rendererOptions);
-        // this.renderer.setPixelRatio(window.devicePixelRatio);
-        // this.renderer.setClearColor(0xffffff, 0);
-        this.renderer.autoClear = false;
-        this.renderer.shadowMap.enabled = !params.getBoolean("disableShadows", false);
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.camera = new THREE.PerspectiveCamera(this.tweakParams.cameraFov, window.innerWidth / window.innerHeight, 1, 10000);
-        this.fogHandler = new FogHandler_1.FogHandler(this);
-        this.scene.background = new THREE.Color(this.fogHandler.fogNormalColor);
-        fogDensity: 0.006;
-        this.scene.fog = new THREE.FogExp2(this.fogHandler.fogNormalColor.getHex(), this.tweakParams.fogDensity); // 0.0021);
-        // ... and append it to the DOM
-        document.body.appendChild(this.renderer.domElement);
-        // Create a geometry conaining the logical 3D information (here: a cube)
-        var cubeGeometry = new THREE.BoxGeometry(12, 12, 12);
-        // Pick a material, something like MeshBasicMaterial, PhongMaterial,
-        var cubeMaterial = new THREE.MeshPhongMaterial({ color: 0x00ff00 });
-        // Create the cube from the geometry and the material ...
-        // this.cube = new THREE.Mesh(cubeGeometry, cubeMaterial);
-        // this.cube.position.set(12, 12 + this.sceneData.initialDepth, 12);
-        var initialLookatPosition = new THREE.Vector3(12, 12 + this.sceneData.initialDepth, 12);
-        // ... and add it to your scene.
-        // this.scene.add(this.cube);
-        // Add some light
-        var pointLight = new THREE.PointLight(0xffffff);
-        // var pointLight = new THREE.AmbientLight(0xffffff);
-        pointLight.position.x = 10;
-        pointLight.position.y = 50 + this.sceneData.initialDepth;
-        pointLight.position.z = 130;
-        this.scene.add(pointLight);
-        // Add a directional light (for shadows)
-        var directionalLight = new THREE.DirectionalLight(0xffffff, 1);
-        directionalLight.position.set(100, 100, 50);
-        directionalLight.castShadow = true;
-        var dLight = 200;
-        var sLight = dLight * 0.25;
-        directionalLight.shadow.camera.left = -sLight;
-        directionalLight.shadow.camera.right = sLight;
-        directionalLight.shadow.camera.top = sLight;
-        directionalLight.shadow.camera.bottom = -sLight;
-        directionalLight.shadow.camera.near = dLight / 30;
-        directionalLight.shadow.camera.far = dLight;
-        directionalLight.shadow.mapSize.x = 1024 * 2;
-        directionalLight.shadow.mapSize.y = 1024 * 2;
-        this.scene.add(directionalLight);
-        // Add grid helper
-        // var gridHelper = new THREE.GridHelper(90, 9, 0xff0000, 0xe8e8e8);
-        // gridHelper.position.y += this.sceneData.initialDepth;
-        // this.scene.add(gridHelper);
-        // Add an axes helper
-        // var ah = new THREE.AxesHelper(50);
-        // ah.position.y -= 0.1; // The axis helper should not intefere with the grid helper
-        // ah.position.y += this.sceneData.initialDepth;
-        // this.scene.add(ah);
-        var terrain = this.makeTerrain();
-        this.terrainSegments.push(terrain);
-        // Set the camera position
-        this.camera.position.set(275, 75 + this.sceneData.initialDepth, 275);
-        // And look at the cube again
-        // this.camera.lookAt(this.cube.position);
-        // this.camera.lookAt(initialLookatPosition;
-        this.targetPositionA = new THREE.Vector3(terrain.worldSize.width / 2.0 - 160.0, 0.0, terrain.worldSize.depth / 2.0 - 20.0);
-        this.targetPositionA.y = this.getGroundDepthAt(this.targetPositionA.x, this.targetPositionA.z, terrain) + 25.0;
-        this.camera.lookAt(this.targetPositionA);
-        // Add cockpit
-        this.cockpitScene = new CockpitScene_1.CockpitScene(this, this.renderer.domElement.width, this.renderer.domElement.height);
-        var hudPrimaryColor = new THREE.Color(params.getString("hudColor", "#00c868"));
-        var hudWarningColor = new THREE.Color(params.getString("hudWarningColor", "#c88800"));
-        this.hud = new HudComponent_1.HudComponent(this.renderer.domElement.width, this.renderer.domElement.height, hudPrimaryColor, hudWarningColor);
-        // To get the Cockpit visible we also need to add the camera to the scene
-        this.scene.add(this.camera);
-        // Finally we want to be able to rotate the whole scene with the mouse:
-        // add an orbit control helper.
-        var _self = this;
-        // Physics based submarine controls (thrust, drag, buoyancy, inclination).
-        var submarineControls = new SubmarineControls_1.SubmarineControls(this.camera, this.renderer.domElement, {
-            minPitch: this.tweakParams.minShipUpAngle,
-            maxPitch: this.tweakParams.maxShipUpAngle
-        });
-        submarineControls.getGroundHeight = function (x, z) { return _this.getGroundDepthAt(x, z); };
-        this.controls = submarineControls;
-        this.stats = new Stats_1.Stats.Stats();
-        document.querySelector("body").appendChild(this.stats.domElement);
-        this.hudData = {
-            depth: this.camera.position.y,
-            groundDepth: 0.0,
-            shipRotation: { upAngle: 0.0, rollAngle: 0.0 },
-            speed: {
-                current: 0.0,
-                set: 0.0,
-                min: submarineControls.params.minSetSpeed,
-                max: submarineControls.params.maxSetSpeed
-            },
-            pressure: 0.0,
-            temperature: 0.0,
-            isThermometerDamaged: false,
-            batteryCharge: params.getNumber("batteryCharge", 0.75),
-            isBatteryDamaged: params.getBoolean("isBatteryDamaged", false),
-            isDockingPossible: false,
-            isRadiationDanger: params.getBoolean("isRadiationDanger", false),
-            isCorrosionDanger: params.getBoolean("isCorrosionDanger", false)
-        };
-        // TODO: terrain.bounds is always at (0,0,0), the initialDepth is ignored!
-        console.log("Terrain Bounds", terrain.bounds);
-        var updateables = [];
-        // Initialize particles
-        var particleDensity = 0.00001;
-        var particleBounds = terrain.bounds.clone();
-        particleBounds.min.y += this.sceneData.initialDepth;
-        particleBounds.max.y += this.sceneData.initialDepth;
-        console.log("particleBounds", particleBounds);
-        updateables.push(new FloatingParticles_1.FloatingParticles(this, "resources/img/particle-a-256.png", particleBounds, particleDensity));
-        updateables.push(new FloatingParticles_1.FloatingParticles(this, "resources/img/particle-b-256.png", particleBounds, particleDensity));
-        var discreteDetectionTime = _self.clock.getElapsedTime();
-        // // This is the basic render function. It will be called perpetual, again and again,
-        // // depending on your machines possible frame rate.
-        var _render = function () {
-            if (_this.tweakParams.isRendering) {
-                // Pass the render function itself
-                var deltaTime = _this.clock.getDelta();
-                var elapsedTime = _self.clock.getElapsedTime();
-                _this.fogHandler.updateFogColor();
-                submarineControls.update(deltaTime);
-                _this.stats.update();
-                for (var i in updateables) {
-                    updateables[i].update(elapsedTime, deltaTime);
-                }
-                _this.renderer.render(_this.scene, _this.camera);
-                _this.cockpitScene.beforeRender(_this, _this.hudData, _this.tweakParams);
-                _this.hud.beforeRender(_this, _this.hudData, _this.tweakParams);
-                // Update HUD data
-                _this.hudData.shipRotation.upAngle = _this.getShipVerticalInclination();
-                _this.hudData.shipRotation.rollAngle = _this.getShipRollInclination();
-                _this.hudData.speed.current = submarineControls.currentSpeed;
-                _this.hudData.speed.set = submarineControls.setSpeed;
-                _this.hudData.depth = _this.camera.position.y;
-                _this.hudData.groundDepth =
-                    _this.getGroundDepthAt(_this.camera.position.x, _this.camera.position.z) - _this.hudData.depth;
-                _this.hudData.pressure = _this.hudData.depth < 0 ? 1.0 + -0.0981 * _this.hudData.depth : 0.9998; // Fake some nice overair pressure
-                _this.hudData.temperature = _this.hudData.depth < 0 ? 4.0 - Math.exp(_this.hudData.depth / 1000) : 32.0; // Degrees
-                _this.cockpitScene.renderFragment(_this.renderer);
-                _this.hud.renderFragment(_this.renderer);
-                // Add missing sea floor tiles around the player (at most one per frame)
-                _this.terrainManager.update(_this.camera.position);
-                _this.terrainManager.updateMaterials(elapsedTime, _this.scene.fog.color);
-                if (_this.isGameRunning) {
-                    // Let's animate the cube: a rotation.
-                    // this.cube.rotation.x += 0.05;
-                    // this.cube.rotation.y += 0.04;
-                    // Check each second.
-                    if (elapsedTime - discreteDetectionTime > 1) {
-                        _self.gameLogicManager.update(elapsedTime, discreteDetectionTime);
-                        discreteDetectionTime = elapsedTime;
-                    }
-                    // Update physica
-                    physicsHandler.render();
-                }
+    };
+    /**
+     * Register everything that runs once per frame, in this order.
+     */
+    SceneContainer.prototype.registerFrameSystems = function (updateables) {
+        var _this = this;
+        var lastGameLogicTime = 0.0;
+        this.gameLoop
+            .add("simulation", function (frame) {
+            _this.fogHandler.updateFogColor();
+            _this.controls.update(frame.deltaTime);
+            _this.stats.update();
+            updateables.forEach(function (updateable) { return updateable.update(frame.elapsedTime, frame.deltaTime); });
+            _this.world.update(frame, _this.camera.position);
+        })
+            .add("hudData", function () {
+            // Update before the HUD is drawn, so the HUD shows this frame's state.
+            _this.hudDataProvider.update();
+        })
+            .add("render", function () {
+            _this.renderer.render(_this.scene, _this.camera);
+            _this.cockpitScene.beforeRender(_this, _this.hudData, _this.tweakParams);
+            _this.hud.beforeRender(_this, _this.hudData, _this.tweakParams);
+            _this.cockpitScene.renderFragment(_this.renderer);
+            _this.hud.renderFragment(_this.renderer);
+        })
+            .add("gameLogic", function (frame) {
+            if (!_this.isGameRunning) {
+                return;
             }
-            requestAnimationFrame(_render);
-        }; // END render
-        this.gameLogicManager = new GameLogicManager_1.GameLogicManager(this);
-        this.messageBox = new MessageBox_1.MessageBox();
-        this.loadConcrete(terrain);
-        if (params.getBoolean("addGroundBuoys", false)) {
-            this.addGroundBuoys(terrain);
-        }
-        this.addNavpoints(terrain).finally(function () {
-            // this.loadDockingStation(terrain);
-            new Chatper00_1.Chapter00(_this, terrain);
+            // Check each second.
+            if (frame.elapsedTime - lastGameLogicTime > 1) {
+                _this.gameLogicManager.update(frame.elapsedTime, lastGameLogicTime);
+                lastGameLogicTime = frame.elapsedTime;
+            }
+            // Update physics (only if the Ammo.js demo is enabled)
+            if (_this.physicsHandler) {
+                _this.physicsHandler.render(frame.deltaTime);
+            }
         });
-        this.addGeometer(terrain);
-        window.addEventListener("resize", function () {
-            _self.onWindowResize();
-        });
-        // Call the rendering function. This will cause and infinite recursion (we want
-        // that here, because the animation shall run forever).
-        this.onWindowResize();
-        // Initialize physics
-        var physicsHandler = new PhysicsHandler_1.PhysicsHandler(this, terrain);
-        var waitingFor = [
-            // This will start the physics engine and them immediately begin rendering.
-            physicsHandler.start().then(_render),
-            // Only after the "Start" button was hit (user interaction) audio can play.
-            this.initializeAudio()
-        ];
-        this.initializationPromise = Promise.all(waitingFor);
-    } // END constructor
+    };
     SceneContainer.prototype.initializGame = function () {
         var _this = this;
-        return new Promise(function (accept, reject) {
-            _this.initializationPromise
-                .then(function () {
-                _this.gameListeners.fireGameReadyChanged();
-                accept();
-            })
-                .catch(reject);
+        return this.initializationPromise.then(function () {
+            _this.gameListeners.fireGameReadyChanged();
         });
     };
     SceneContainer.prototype.startGame = function () {
@@ -307,44 +218,31 @@ var SceneContainer = /** @class */ (function () {
             console.debug("[SceneContainer] Cannot start game a second time. Game is already running.");
             return;
         }
-        var _self = this;
         var gameInitiallyStarting = !this.isGamePaused;
         this.isGameRunning = true;
         this.audioPlayer.play();
         this.messageBox.showMessage("Game started.\nGo to Nav A.\nFor help press H.");
         if (gameInitiallyStarting) {
-            // _self.tweakParams.cutsceneShutterValue = 0.0;
-            // var shutterValue = 0; // 0..100
-            // const timer = globalThis.setInterval(() => {
-            //   shutterValue += 2;
-            //   // TODO: clamp
-            //   _self.tweakParams.cutsceneShutterValue = Math.min(1.0, shutterValue / 100.0);
-            //   // console.log("twaekpane", _self.tweakParams.cutsceneShutterValue, Math.min(1.0, shutterValue / 100.0));
-            //   if (shutterValue >= 100) {
-            //     _self.tweakParams.cutsceneShutterValue = 1.0;
-            //     globalThis.clearInterval(timer);
-            //   }
-            // }, 50);
             this.startShutterSequence(0, 2, 50);
         }
     };
+    /**
+     * Animate the cutscene shutter from `startValue` (0..100) in steps of `stepSize` every `stepDelayMS`.
+     * @returns {Promise<void>} Resolves when the shutter is completely open (100) or closed (0).
+     */
     SceneContainer.prototype.startShutterSequence = function (startValue, stepSize, stepDelayMS) {
         var _this = this;
-        return new Promise(function (accept, _reject) {
-            var _self = _this;
-            _self.tweakParams.cutsceneShutterValue = startValue; // 0.0;
-            var shutterValue = startValue; // 0; // 0..100
+        return new Promise(function (accept) {
+            var shutterValue = startValue; // 0..100
+            _this.tweakParams.cutsceneShutterValue = startValue;
             var timer = globalThis.setInterval(function () {
-                shutterValue += stepSize; // 2;
-                // TODO: clamp
-                _self.tweakParams.cutsceneShutterValue = Math.max(0.0, Math.min(1.0, shutterValue / 100.0));
-                // console.log("twaekpane", _self.tweakParams.cutsceneShutterValue, Math.min(1.0, shutterValue / 100.0));
+                shutterValue += stepSize;
+                _this.tweakParams.cutsceneShutterValue = THREE.MathUtils.clamp(shutterValue / 100.0, 0.0, 1.0);
                 if (shutterValue >= 100 || shutterValue < 0) {
-                    _self.tweakParams.cutsceneShutterValue = Math.max(0.0, Math.min(1.0, shutterValue / 100.0)); // 1.0;
                     globalThis.clearInterval(timer);
                     accept();
                 }
-            }, stepDelayMS); // 50);
+            }, stepDelayMS);
         });
     };
     SceneContainer.prototype.togglePause = function () {
@@ -364,309 +262,44 @@ var SceneContainer = /** @class */ (function () {
         // Release controls ...
         var station = { id: "anning-anchorage", name: "Anning Anchorage" };
         this.setChapterEnded();
-        this.gameListeners.fireDockedAtStation(station, true); // Docking in in progress (docking not complete)
+        this.gameListeners.fireDockedAtStation(station, true); // Docking in progress (docking not complete)
         this.startShutterSequence(100, -2, 50).then(function () {
-            console.log("Open dialog");
             _this.gameListeners.fireDockedAtStation(station, false); // Not in progress (docking complete)
         });
     };
-    SceneContainer.prototype.makeTerrain = function () {
-        var _this = this;
-        //--- MAKE TERRAIN ---
-        var zStartOffset = -20.0; // for ImprovedNoise
-        // const zStartOffset = 300.0; // for Custom noise
-        var terrainSize = { width: 1024.0, depth: 1024.0, height: 92.0 };
-        this.terrainManager = new TerrainManager_1.TerrainManager(this.scene, {
-            segments: 256,
-            tileSize: terrainSize,
-            meshY: this.sceneData.initialDepth + zStartOffset,
-            perlinOptions: { iterations: 4, quality: 2.5 }
-        }, function (tile) {
-            _this.terrainSegments.push(tile);
-            _this.collidableMeshes.push(tile.mesh);
-        });
-        // The center tile is needed right away (objects are placed on it). The 8 adjacent
-        // tiles are generated by the terrain manager during the first frames.
-        var terrain = this.terrainManager.getOrCreateTile(0, 0);
-        var visibleBox = new THREE.Mesh(new THREE.BoxGeometry(terrainSize.width, terrainSize.height, terrainSize.depth));
-        visibleBox.position.set(0, 0, 0);
-        visibleBox.scale.set(0.1, 0.1, 0.1);
-        this.addVisibleBoundingBox(visibleBox, 0xff0000);
-        //---END--- MAKE TERRAIN
-        return terrain;
-    };
-    SceneContainer.prototype.loadConcrete = function (terrain) {
-        this.loadConcreteRing(terrain);
-        this.loadConcreteWalls(terrain);
-        this.loadFBXStruff(terrain);
-    };
-    SceneContainer.prototype.loadConcreteRing = function (terrain) {
-        var _this = this;
-        // Load some "concrete" asset
-        var basePath = "resources/meshes/wavefront/concrete-ring/";
-        var objFileName = "newscene.obj";
-        var targetBounds = { width: 40.0, depth: 40.0, height: 12.0 };
-        var targetPosition = { x: -130.0, y: 0.0, z: -135.0 };
-        // targetPosition.y = terrain.getHeightAtRelativePosition(targetPosition.x, targetPosition.z);
-        // targetPosition.y += terrain.bounds.min.y;
-        targetPosition.y = this.getGroundDepthAt(targetPosition.x, targetPosition.z, terrain);
-        console.log("targetPosition", targetPosition);
-        var callback = function (loadedObject) {
-            _this.addVisibleBoundingBox(loadedObject);
-            _this.collidableMeshes.push(loadedObject);
-            _this.addNavpoint({
-                id: "gameasset-concretering",
-                position: loadedObject.position,
-                label: "OBJ Object",
-                detectionDistance: 0.0,
-                isDisabled: false,
-                type: "default",
-                userData: { isCurrentlyInRange: false },
-                object3D: loadedObject
-            });
-        };
-        // TODO: use MediaStorage here
-        new ObjFileHandler_1.ObjFileHandler().loadObjFile(basePath, objFileName, { targetBounds: targetBounds, targetPosition: targetPosition }, callback);
-    };
-    SceneContainer.prototype.loadConcreteWalls = function (terrain) {
-        var _this = this;
-        // Load some "concrete" asset
-        var basePath = "resources/meshes/collada/concrete-walls/";
-        var objFileName = "concrete-walls-a-1-png2.dae";
-        var targetBounds = { width: 20.0, depth: 20.0, height: 40.0 };
-        var targetPosition = { x: -130.0, y: 0.0, z: -135.0 };
-        targetPosition.y = this.getGroundDepthAt(targetPosition.x, targetPosition.z, terrain) + 5.0;
-        var callback = function (loadedObject) {
-            _this.addVisibleBoundingBox(loadedObject);
-            _this.collidableMeshes.push(loadedObject);
-            _this.addNavpoint({
-                id: "gameasset-concretewalls-dae",
-                position: loadedObject.position,
-                label: "Collada Object",
-                detectionDistance: 0.0,
-                isDisabled: false,
-                type: "default",
-                userData: { isCurrentlyInRange: false },
-                object3D: loadedObject
-            });
-        };
-        // TODO: use MediaStorage here
-        new ColladaFileHandler_1.ColladaFileHandler(this).loadColladaFile(basePath, objFileName, { targetBounds: targetBounds, targetPosition: targetPosition }, callback);
-    };
-    SceneContainer.prototype.loadFBXStruff = function (terrain) {
-        var _this = this;
-        // Load some "concrete" asset
-        var basePath = "resources/meshes/fbx/concrete-walls/";
-        var objFileName = "concrete-walls-a.fbx";
-        var targetBounds = { width: 20.0, depth: 20.0, height: 40.0 };
-        var targetPosition = { x: -110.0, y: 0.0, z: -115.0 };
-        targetPosition.y = this.getGroundDepthAt(targetPosition.x, targetPosition.z, terrain);
-        console.log("targetPosition", targetPosition);
-        var callback = function (loadedObject) {
-            _this.addVisibleBoundingBox(loadedObject);
-            _this.collidableMeshes.push(loadedObject);
-            _this.addNavpoint({
-                id: "gameasset-concretewalls-fbx",
-                position: loadedObject.position,
-                label: "FBX Object",
-                detectionDistance: 0.0,
-                isDisabled: false,
-                type: "default",
-                userData: { isCurrentlyInRange: false },
-                object3D: loadedObject
-            });
-        };
-        // TODO: use MediaStorage here
-        new FbxFileHandler_1.FbxFileHandler(this).loadFbxFile(basePath, objFileName, { targetBounds: targetBounds, targetPosition: targetPosition }, callback);
-    };
-    SceneContainer.prototype.addGroundBuoys = function (terrain) {
-        // Test x-y- height positioning in the terrain class
-        var countPerAxis = 25;
-        var stepSizeX = terrain.worldSize.width / countPerAxis;
-        var stepSizeZ = terrain.worldSize.depth / countPerAxis;
-        console.log("terrain.worldSize.width", terrain.worldSize.width, "terrain.worldSize.depth", terrain.worldSize.depth, "terrain.worldSize.height", terrain.worldSize.height, "stepSizeX", stepSizeX, "stepSizeZ", stepSizeZ, "terrain.bounds", terrain.bounds);
-        var buoyMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 });
-        for (var x = 0; x < terrain.worldSize.width; x += stepSizeX) {
-            for (var z = 0; z < terrain.worldSize.depth; z += stepSizeZ) {
-                var heightValue = terrain.getHeightAtRelativePosition(x, z);
-                var buoy = new THREE.Mesh(new THREE.SphereGeometry(1.5), buoyMaterial);
-                buoy.position.set(terrain.bounds.min.x + x, terrain.bounds.min.y + heightValue, terrain.bounds.min.z + z);
-                buoy.position.add(terrain.mesh.position);
-                buoy.position.y += 46.0; // Add 6m so the ground buoys are definitely visible (above ground)
-                this.scene.add(buoy);
-            }
-        }
-    };
-    SceneContainer.prototype.addNavpoints = function (terrain) {
-        // const targetPositionA = new THREE.Vector3(terrain.worldSize.width / 2.0 - 160.0, 0.0, terrain.worldSize.depth / 2.0 - 20.0);
-        // targetPositionA.y = this.getGroundDepthAt(targetPositionA.x, targetPositionA.z, terrain) + 25.0;
-        var _this = this;
-        var targetPositionB = new THREE.Vector3(terrain.worldSize.width / 2.0 - 20.0, 0.0, terrain.worldSize.depth / 2.0 - 160.0);
-        targetPositionB.y = this.getGroundDepthAt(targetPositionB.x, targetPositionB.z, terrain) + 25.0;
-        return new Promise(function (accept, reject) {
-            _this.addBuoysAt([_this.targetPositionA, targetPositionB])
-                .then(function (buoys) {
-                // console.log( String.fromCharCode(96 + index + 1) );
-                console.log("Buoys added, adding nav points:", buoys.length);
-                for (var i = 0; i < buoys.length; i++) {
-                    console.log("adding bouoy at", i, buoys[i]);
-                    var nameCharacter = (0, Helpers_1.numToChar)(i);
-                    _this.addNavpoint({
-                        id: "navpoint-" + nameCharacter,
-                        position: buoys[i].position,
-                        label: "Nav " + nameCharacter.toUpperCase(),
-                        detectionDistance: 25.0,
-                        isDisabled: i != 0,
-                        type: "nav",
-                        userData: { isCurrentlyInRange: false },
-                        object3D: buoys[i]
-                    }, true);
-                }
-                accept();
-            })
-                .catch(function (error) {
-                console.error("[SceneContainer] Failed to add buoys.", error);
-                reject();
-            });
-        });
-    };
     SceneContainer.prototype.addNavpoint = function (navpoint, addToRoute) {
-        console.log("addNavpoint", navpoint.label, " Add to route", addToRoute);
         // Add to visible nav points
         this.navpoints.push(navpoint);
         this.gameLogicManager.navigationManager.addNavpoint(navpoint);
         // And add to navpoint router?
         if (addToRoute) {
-            console.log("Adding nav point to route", navpoint.label);
             this.gameLogicManager.navpointRouter.addToRoute(navpoint);
         }
     };
-    SceneContainer.prototype.addBuoysAt = function (targetPositions) {
-        // Also load visual nav buoys
-        var basePath = "resources/meshes/wavefront/buoy-blender/";
-        var objFileName = "buoy-blender-v1.obj";
-        var targetBounds = { width: 1.2, depth: 1.2, height: 1.5 };
-        // return MediaStorage.getObjMesh(basePath, objFileName, targetBounds);
-        var _self = this;
-        return new Promise(function (accept, reject) {
-            MediaStorage_1.MediaStorage.getObjMesh(basePath, objFileName, targetBounds)
-                .then(function (loadedObject) {
-                console.log("Loaded buoy mesh");
-                var buoys = [];
-                for (var i = 0; i < targetPositions.length; i++) {
-                    var buoyCopy = loadedObject.clone();
-                    buoyCopy.position.set(targetPositions[i].x, targetPositions[i].y, targetPositions[i].z);
-                    _self.scene.add(buoyCopy);
-                    buoys.push(buoyCopy);
-                }
-                accept(buoys);
-            })
-                .catch(function (e) {
-                console.log("Error loading buoys", e);
-                reject(e);
-            });
-        });
-    };
+    /** @see LevelLoader.addBuoyAt */
     SceneContainer.prototype.addBuoyAt = function (targetPosition) {
-        // Load visual nav buoy
-        var basePath = "resources/meshes/wavefront/buoy-blender/";
-        var objFileName = "buoy-blender-v1.obj";
-        var targetBounds = { width: 1.2, depth: 1.2, height: 1.5 };
-        // return MediaStorage.getObjMesh(basePath, objFileName, targetBounds);
-        var _self = this;
-        return new Promise(function (accept, reject) {
-            MediaStorage_1.MediaStorage.getObjMesh(basePath, objFileName, targetBounds)
-                .then(function (loadedObject) {
-                console.log("Loaded buoy mesh");
-                var buoys = [];
-                var buoyCopy = loadedObject.clone();
-                buoyCopy.position.set(targetPosition.x, targetPosition.y, targetPosition.z);
-                _self.scene.add(buoyCopy);
-                buoys.push(buoyCopy);
-                accept(buoyCopy);
-            })
-                .catch(function (e) {
-                console.log("Error loading buoys", e);
-                reject(e);
-            });
-        });
+        return this.levelLoader.addBuoyAt(targetPosition);
     };
-    SceneContainer.prototype.addGeometer = function (terrain) {
-        var geometerCoords = { x: -80.0, z: -40.0 };
-        var heightValue = terrain.getHeightAtRelativePosition(geometerCoords.x, geometerCoords.z);
-        var geometerTexture = new THREE.TextureLoader().load("resources/img/geometer-128x1024.png", function (tex) {
-            // geometerMaterial.map = tex;
-            // geometerMaterial.
-        });
-        var geometerMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, map: geometerTexture });
-        var geometerMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), geometerMaterial);
-        // geometerMesh.position.y = heightValue; // this.sceneData.initialDepth;
-        geometerMesh.position.set(geometerCoords.x, heightValue, geometerCoords.z);
-        this.scene.add(geometerMesh);
-    };
-    SceneContainer.prototype.getShipVerticalInclination = function () {
-        var worldDir = new THREE.Vector3();
-        this.camera.getWorldDirection(worldDir);
-        var horizontalVector = new THREE.Vector3(worldDir.x, 0, worldDir.z);
-        var isNegative = worldDir.y < 0;
-        var angle = worldDir.angleTo(horizontalVector);
-        return isNegative ? -angle : angle;
-    };
-    /**
-     * Get the left/right inclination (bank) of the ship in radians.
-     * Measured as the angle between the camera's local right axis and the horizontal plane.
-     * Positive means the right side is up.
-     */
-    SceneContainer.prototype.getShipRollInclination = function () {
-        var right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-        return Math.asin(THREE.MathUtils.clamp(right.y, -1.0, 1.0));
-    };
-    /**
-     * Get the absolute ground height at the given world position, looked up in the
-     * terrain tile containing it. The `terrain` parameter is only a fallback (kept for
-     * backwards compatibility) in case the tile manager does not know the position.
-     *
-     * @returns The ground height or NEGATIVE_INFINITY if no tile was generated there (yet).
-     */
+    /** @see GameWorld.getGroundDepthAt */
     SceneContainer.prototype.getGroundDepthAt = function (xPosAbs, zPosAbs, terrain) {
-        var _a, _b;
-        var segment = (_b = (_a = this.terrainManager) === null || _a === void 0 ? void 0 : _a.getTerrainAt(xPosAbs, zPosAbs)) !== null && _b !== void 0 ? _b : terrain;
-        if (segment && segment.containsAbsolutePosition(xPosAbs, zPosAbs)) {
-            return segment.getHeightAtWorldPosition(xPosAbs, zPosAbs);
-        }
-        else {
-            return Number.NEGATIVE_INFINITY;
-        }
+        return this.world.getGroundDepthAt(xPosAbs, zPosAbs, terrain);
     };
+    /** @see GameWorld.addVisibleBoundingBox */
     SceneContainer.prototype.addVisibleBoundingBox = function (object, color) {
-        var box = new THREE.BoxHelper(object, color || 0x000000);
-        this.scene.add(box);
+        this.world.addVisibleBoundingBox(object, color);
     };
     SceneContainer.prototype.initializeAudio = function () {
         this.audioPlayer = new AudioPlayer_1.AudioPlayer("resources/audio/underwater-ambiencewav-14428.mp3", "audio/mp3");
-        // return new Promise<void>((accept, _reject) => {
-        //   const startButton = document.querySelector("#button-start");
-        //   startButton.addEventListener("click", () => {
-        //     const overlay = document.querySelector("#overlay");
-        //     overlay.classList.add("d-none");
-        //     audioPlayer.play();
-        //     accept();
-        //   });
-        // });
-        return new Promise(function (accept, _reject) {
-            // Well, this new implementation accepts immediately.
-            accept();
-        });
+        // Audio can only play after a user interaction: startGame() starts it.
+        return Promise.resolve();
     };
     SceneContainer.prototype.onWindowResize = function () {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
-        // console.log(this.renderer.getSize)
         this.rendererSize.width = window.innerWidth;
         this.rendererSize.height = window.innerHeight;
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.cockpitScene.updateSize(window.innerWidth, window.innerHeight);
-        // this.hud.setHudSize(this.renderer.domElement.width, this.renderer.domElement.height);
         this.hud.updateSize(this.renderer.domElement.width, this.renderer.domElement.height);
     };
     return SceneContainer;

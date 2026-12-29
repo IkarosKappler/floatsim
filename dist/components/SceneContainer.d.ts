@@ -1,7 +1,19 @@
 /**
- * @author  Ikaros Kappler
- * @date    2023-03-07
- * @version 1.0.0
+ * The central container of the game. It creates the parts of the game, wires them
+ * together and owns the game state (running, paused, chapter ended, docking).
+ *
+ * The work itself is done by the parts:
+ *  - GameLoop          one clock read and one time step per frame for all systems
+ *  - GameWorld         scene, lights, endless terrain, ground height lookups
+ *  - HudDataProvider   creates and updates the HUD data
+ *  - LevelLoader       models, nav buoys, nav points, geometer, chapter
+ *
+ * The public fields and methods are kept, so other components can keep using them.
+ *
+ * @author   Ikaros Kappler
+ * @date     2023-03-07
+ * @modified 2026-12-29 Split into GameLoop, GameWorld, HudDataProvider and LevelLoader.
+ * @version  2.0.0
  */
 import * as THREE from "three";
 import { SubmarineControls } from "./SubmarineControls";
@@ -15,6 +27,9 @@ import { CockpitScene } from "./cockpit/CockpitScene";
 import { GameLogicManager } from "../gamelogic/GameLogicManager";
 import { MessageBox } from "../dom/MessageBox";
 import { GameListeners } from "../utils/GameListeners";
+import { GameLoop } from "./GameLoop";
+import { GameWorld } from "./GameWorld";
+import { LevelLoader } from "../gamelogic/LevelLoader";
 export declare class SceneContainer implements ISceneContainer {
     readonly scene: THREE.Scene;
     readonly renderer: THREE.WebGLRenderer;
@@ -31,51 +46,44 @@ export declare class SceneContainer implements ISceneContainer {
     readonly clock: THREE.Clock;
     readonly collidableMeshes: Array<THREE.Object3D>;
     readonly terrainSegments: Array<PerlinTerrain>;
-    /** Generates the endless sea floor tiles around the player. */
-    private terrainManager;
     readonly navpoints: Array<Navpoint>;
     readonly gameLogicManager: GameLogicManager;
     readonly messageBox: MessageBox;
-    private audioPlayer;
     readonly gameListeners: GameListeners;
+    readonly world: GameWorld;
+    readonly gameLoop: GameLoop;
+    readonly levelLoader: LevelLoader;
+    private readonly hudDataProvider;
+    /** The Ammo.js physics demo, only if enabled by the URL param `physicsDemo=true`. */
+    private readonly physicsHandler;
+    private audioPlayer;
     private isGameRunning;
     private isGamePaused;
-    private initializationPromise;
-    private targetPositionA;
+    private readonly initializationPromise;
     constructor(params: Params);
+    private static makeSceneData;
+    private static makeTweakParams;
+    /**
+     * Register everything that runs once per frame, in this order.
+     */
+    private registerFrameSystems;
     initializGame(): Promise<void>;
     startGame(): void;
+    /**
+     * Animate the cutscene shutter from `startValue` (0..100) in steps of `stepSize` every `stepDelayMS`.
+     * @returns {Promise<void>} Resolves when the shutter is completely open (100) or closed (0).
+     */
     private startShutterSequence;
     togglePause(): void;
     setChapterEnded(): void;
     initializDockingSequence(): void;
-    makeTerrain(): PerlinTerrain;
-    loadConcrete(terrain: PerlinTerrain): void;
-    loadConcreteRing(terrain: PerlinTerrain): void;
-    loadConcreteWalls(terrain: PerlinTerrain): void;
-    loadFBXStruff(terrain: PerlinTerrain): void;
-    addGroundBuoys(terrain: PerlinTerrain): void;
-    addNavpoints(terrain: PerlinTerrain): Promise<void>;
     addNavpoint(navpoint: Navpoint, addToRoute?: boolean): void;
-    private addBuoysAt;
+    /** @see LevelLoader.addBuoyAt */
     addBuoyAt(targetPosition: THREE.Vector3): Promise<THREE.Object3D>;
-    private addGeometer;
-    getShipVerticalInclination(): number;
-    /**
-     * Get the left/right inclination (bank) of the ship in radians.
-     * Measured as the angle between the camera's local right axis and the horizontal plane.
-     * Positive means the right side is up.
-     */
-    getShipRollInclination(): number;
-    /**
-     * Get the absolute ground height at the given world position, looked up in the
-     * terrain tile containing it. The `terrain` parameter is only a fallback (kept for
-     * backwards compatibility) in case the tile manager does not know the position.
-     *
-     * @returns The ground height or NEGATIVE_INFINITY if no tile was generated there (yet).
-     */
+    /** @see GameWorld.getGroundDepthAt */
     getGroundDepthAt(xPosAbs: number, zPosAbs: number, terrain?: PerlinTerrain): number;
+    /** @see GameWorld.addVisibleBoundingBox */
     addVisibleBoundingBox(object: THREE.Object3D, color?: THREE.ColorRepresentation): void;
-    initializeAudio(): Promise<void>;
+    private initializeAudio;
     onWindowResize(): void;
 }

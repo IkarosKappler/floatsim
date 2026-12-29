@@ -79,7 +79,7 @@ var SystemStatusFragment = /** @class */ (function () {
     SystemStatusFragment.prototype.drawBatteryIcon = function (_sceneContainer, data, iconWidth) {
         // Draw battery texture with primary color (source-atop)
         if (data.isBatteryDamaged) {
-            var isBlinkingVisible = Math.round(_sceneContainer.clock.getElapsedTime() / 2.0) % 2 === 0;
+            var isBlinkingVisible = Math.round(_sceneContainer.clock.elapsedTime / 2.0) % 2 === 0;
             if (isBlinkingVisible) {
                 this.drawIcon(this.batteryErrorTexture, iconWidth, 0, "red");
             }
@@ -118,7 +118,7 @@ var SystemStatusFragment = /** @class */ (function () {
         // Draw temperature texture with primary color (source-atop)
         // Draw image inside fragment height, keep ratio
         if (data.isRadiationDanger) {
-            var isBlinkingVisible = Math.round(_sceneContainer.clock.getElapsedTime() / 2.0) % 2 === 0;
+            var isBlinkingVisible = Math.round(_sceneContainer.clock.elapsedTime / 2.0) % 2 === 0;
             if (isBlinkingVisible) {
                 this.drawIcon(this.radiationTexture, iconWidth, iconWidth * 3, undefined);
             }
@@ -129,7 +129,7 @@ var SystemStatusFragment = /** @class */ (function () {
         // Draw temperature texture with primary color (source-atop)
         // Draw image inside fragment height, keep ratio
         if (data.isCorrosionDanger) {
-            var isBlinkingVisible = Math.round(_sceneContainer.clock.getElapsedTime() / 2.0) % 2 === 0;
+            var isBlinkingVisible = Math.round(_sceneContainer.clock.elapsedTime / 2.0) % 2 === 0;
             if (isBlinkingVisible) {
                 this.drawIcon(this.corrosionTexture, iconWidth, iconWidth * 4, undefined);
             }

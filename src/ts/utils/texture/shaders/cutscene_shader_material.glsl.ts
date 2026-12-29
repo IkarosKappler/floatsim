@@ -55,8 +55,8 @@ const fragment = /* glsl */ `
         vec4 dark_color = vec4( u_shutter_color.rgb, 1.0 );
 
         // Please use full integer values here, no fractions
-        float f_shutter_width = 5.0;
-        float f_shutter_height = 5.0;
+        float f_shutter_width = 10.0;
+        float f_shutter_height = 10.0;
         // 25
         float f_shutter_square = f_shutter_width*f_shutter_height;
 

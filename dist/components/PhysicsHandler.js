@@ -121,9 +121,11 @@ var PhysicsHandler = /** @class */ (function () {
     /**
      * This function must be called on each main render cycle. It
      * will calculate the next frame in the physics simulation.
+     *
+     * @param {number} deltaTime - The seconds since the last frame (from the main loop). Do not
+     *                             call clock.getDelta() here: it resets the shared clock.
      */
-    PhysicsHandler.prototype.render = function () {
-        var deltaTime = this.sceneContainer.clock.getDelta();
+    PhysicsHandler.prototype.render = function (deltaTime) {
         // console.log("time", time, "timeNextSpawn", timeNextSpawn);
         if (this.dynamicObjects.length < maxNumObjects && time > timeNextSpawn) {
             generateObject(this); //, this.ammo, this.sceneContainer.scene);

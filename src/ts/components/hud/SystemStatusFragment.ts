@@ -110,7 +110,7 @@ export class SystemStatusFragment implements RenderableComponent {
   private drawBatteryIcon(_sceneContainer: ISceneContainer, data: HUDData, iconWidth: number) {
     // Draw battery texture with primary color (source-atop)
     if (data.isBatteryDamaged) {
-      const isBlinkingVisible = Math.round(_sceneContainer.clock.getElapsedTime() / 2.0) % 2 === 0;
+      const isBlinkingVisible = Math.round(_sceneContainer.clock.elapsedTime / 2.0) % 2 === 0;
       if (isBlinkingVisible) {
         this.drawIcon(this.batteryErrorTexture, iconWidth, 0, "red");
       }
@@ -157,7 +157,7 @@ export class SystemStatusFragment implements RenderableComponent {
     // Draw temperature texture with primary color (source-atop)
     // Draw image inside fragment height, keep ratio
     if (data.isRadiationDanger) {
-      const isBlinkingVisible = Math.round(_sceneContainer.clock.getElapsedTime() / 2.0) % 2 === 0;
+      const isBlinkingVisible = Math.round(_sceneContainer.clock.elapsedTime / 2.0) % 2 === 0;
       if (isBlinkingVisible) {
         this.drawIcon(this.radiationTexture, iconWidth, iconWidth * 3, undefined);
       }
@@ -169,7 +169,7 @@ export class SystemStatusFragment implements RenderableComponent {
     // Draw temperature texture with primary color (source-atop)
     // Draw image inside fragment height, keep ratio
     if (data.isCorrosionDanger) {
-      const isBlinkingVisible = Math.round(_sceneContainer.clock.getElapsedTime() / 2.0) % 2 === 0;
+      const isBlinkingVisible = Math.round(_sceneContainer.clock.elapsedTime / 2.0) % 2 === 0;
       if (isBlinkingVisible) {
         this.drawIcon(this.corrosionTexture, iconWidth, iconWidth * 4, undefined);
       }
