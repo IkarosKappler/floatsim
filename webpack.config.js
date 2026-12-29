@@ -1,5 +1,6 @@
 /**
- * Bundles the game (src/ts/main.ts) and all its libraries into dist/floatsim.bundle.js.
+ * Bundles the game (src/ts/main.ts) and all its libraries into dist/floatsim.bundle.js,
+ * and each test page script (src/ts/tests/*.ts) into dist/tests/<name>.bundle.js.
  *
  *   npm run build        type check + production bundle
  *   npm run build-dev    development bundle (faster, readable)
@@ -12,10 +13,17 @@ const path = require("path");
 
 module.exports = (_env, argv) => ({
   mode: argv.mode || "production",
-  entry: "./src/ts/main.ts",
+  // Entry names are the output paths relative to dist/ (without ".js").
+  entry: {
+    "floatsim.bundle": "./src/ts/main.ts",
+    "tests/perlinterrain_test.bundle": "./src/ts/tests/perlinterrain_test.ts",
+    "tests/cutscene_test.bundle": "./src/ts/tests/cutscene_test.ts",
+    // Used by both shader_test_fancy.html and shader_test_water.html
+    "tests/shader_test.bundle": "./src/ts/tests/shader_test.ts"
+  },
   output: {
     path: path.resolve(__dirname, "dist"),
-    filename: "floatsim.bundle.js"
+    filename: "[name].js"
   },
   devtool: "source-map",
 
@@ -41,6 +49,8 @@ module.exports = (_env, argv) => ({
             compilerOptions: {
               // ES modules let webpack tree-shake; no need for ES5 any more.
               module: "esnext",
+              // tsconfig.json has noEmit (tsc only type checks); the loader must emit.
+              noEmit: false,
               target: "es2019",
               declaration: false,
               sourceMap: true

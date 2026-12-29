@@ -111,3 +111,79 @@ The game page now loads a single webpack bundle instead of roughly 80 hand-order
 2. **Whether to track the bundle in git:** `dist/floatsim.bundle.js` is currently untracked. If you deploy by pulling the repo onto a server, commit it. Otherwise it should go in `.gitignore`.
 
 Nothing is committed, and the Ammo.js removal from the previous step is also still uncommitted. This would be a good point to commit before step 2.
+
+
+
+# Prompt
+---Migrate the test pages
+
+
+The four test pages now run on the bundler too, so step 2 is done. Each page loads one bundle, and the old build setup is gone. I opened all four pages and the game in headless Chrome: they render with no errors. The only 404s are the favicon and `/img/bgtile2.png`, which were already failing before. `npm run build` type-checks and builds without errors. Nothing is committed.
+
+**The test scripts**
+- They moved from `dist/tests/*.js` to [src/ts/tests/](src/ts/tests/) as TypeScript modules. I used `git mv`, so their history is kept.
+- They now import three.js, OrbitControls, Stats, Tweakpane and the Perlin classes instead of relying on globals.
+- `shader_test_fancy.js` and `shader_test_water.js` were identical. Both pages now share `shader_test.ts` and still differ only in their inline GLSL, which stays in the HTML.
+- Two small fixes along the way:
+  - **Perlin test:** offsets are now counted in grid cells (255 per tile), matching the earlier `PerlinHeightMap` change. The two tiles join without a seam.
+  - **Perlin test:** the yellow box outlines used to pile up each time you changed a slider. They are now removed on each rebuild.
+- I dropped some options that had no effect, such as the shader strings passed straight into `MeshBasicMaterial`. The shader code is still injected in `onBeforeCompile`, as before.
+
+**Build setup**
+- [webpack.config.js](webpack.config.js) has three more entries. They build to `dist/tests/perlinterrain_test.bundle.js`, `cutscene_test.bundle.js` and `shader_test.bundle.js`.
+- Each test page now loads only its own bundle.
+- [tsconfig.json](tsconfig.json) is now `noEmit`, so running plain `tsc` can no longer write per-file `.js` into `dist/`. Webpack still compiles normally.
+- I removed the `build-legacy` script and the ~22 `rollup-*` scripts from `package.json`.
+
+**Removed with `git rm`** (about 1,100 tracked files, all still in git history):
+- the per-file compiled output: `dist/components`, `dom`, `gamelogic`, `io`, `utils`, `ts`
+- `dist/main.js`, `dist/index.js`, their `.d.ts` and map files, and `dist/module.js`
+- the old library copies in `dist/lib/`: three, preact, axios, plotboilerplate, tweakpane and `_Stats.js_`
+
+**Left alone, for you to decide**
+- 11 untracked leftovers in `dist/lib/`: some three.js postprocessing files and `_gup.js_`.
+- The rollup packages are still listed in devDependencies. I only removed the scripts; you can uninstall the packages if you don't need them.
+- `webpack-shader.config.js` looks like an obsolete leftover.
+- The `start-ts` and `copy-libs` scripts look stale.
+- `dist/favicon-256x256.png` is untracked; it wasn't created by me.
+- **Generated bundles:** the four `*.bundle.js` files are untracked, along with their `.map` and `.LICENSE.txt` files. Decide whether to commit them, for example so the game runs straight from the repo, or add them to `.gitignore`.
+
+
+
+# Prompt
+Add dist to gitignore
+
+
+>>
+I added the bundles to [.gitignore](.gitignore) with these rules:
+
+```
+# webpack output (npm run build)
+dist/**/*.bundle.js
+dist/**/*.bundle.js.map
+dist/**/*.bundle.js.LICENSE.txt
+```
+
+They cover `floatsim.bundle.js` and the three test bundles in `dist/tests/`. Git no longer lists any of them as untracked. The only untracked file left in dist is `dist/favicon-256x256.png`, which isn't mine.
+
+Because the bundles aren't in git, anyone who checks out the repo has to run `npm run build` before `dist/main.html` or the test pages will load.
+
+
+
+# Prompt
+Remove the rollup dev dependencies
+
+
+>>
+I removed the rollup dev dependencies, and the build still passes (`npm run build` type-checks and builds without errors).
+
+- **Removed from `devDependencies`:** `rollup` and `babel-preset-es2015-loose-rollup`. I uninstalled them with `npm uninstall`, so they're also gone from node_modules. There's no babel config in the project, so nothing else used the preset.
+- **A mistake from the previous step:** when I removed the `rollup-*` scripts, my pattern also deleted four packages from `dependencies` in package.json: `rollup-plugin-babel`, `rollup-plugin-commonjs`, `rollup-plugin-node-resolve` and `rollup-watch`. They were rollup packages too, so I've now also uninstalled them properly. No rollup packages are left in node_modules.
+
+`npm uninstall` also changed `package-lock.json`, but that file is in .gitignore.
+
+
+
+
+# Prompt
+

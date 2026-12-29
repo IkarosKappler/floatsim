@@ -9,3 +9,7 @@ dist/lib/three/examples/jsm/shaders/
 dist/lib/three/examples/umd/postprocessing/
 dist/thirdparty/
 .gitignore.
+# webpack output (npm run build)
+dist/**/*.bundle.js
+dist/**/*.bundle.js.map
+dist/**/*.bundle.js.LICENSE.txt

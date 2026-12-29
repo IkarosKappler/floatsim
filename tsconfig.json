@@ -1,6 +1,7 @@
 {
     "compilerOptions": {
-        "outDir": "./dist/",
+        // Bundling is done by webpack (ts-loader); tsc is only used for type checking.
+        "noEmit": true,
 		"lib": [ "es2015", "dom", "es2021" ],
 		
         "module": "CommonJS",
