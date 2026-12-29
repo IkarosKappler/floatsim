@@ -31,7 +31,7 @@ export class NavigationManager {
   }
 
   update(elapsedTime: number, discreteDetectionTime: number) {
-    const curPosition = this.sceneContainer.camera.position;
+    const curPosition = this.sceneContainer.submarine.position;
     for (var i = 0; i < this.navPoints.length; i++) {
       this.handleNavpoint(i, curPosition);
     }

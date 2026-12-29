@@ -241,7 +241,7 @@ export class SonarComponent {
     const positions = (this.pointsGeometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
     const colors = (this.pointsGeometry.attributes.color as THREE.BufferAttribute).array as Float32Array;
 
-    const subPosition = sceneContainer.camera.position;
+    const subPosition = sceneContainer.submarine.position;
     const halfBox = this.containingBoxSize.width / 2.0;
     const halfBoxHeight = this.containingBoxSize.height / 2.0;
     // World units -> sonar box units

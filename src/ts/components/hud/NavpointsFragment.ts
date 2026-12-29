@@ -87,12 +87,14 @@ export class NavpointsFragment implements RenderableComponent {
     }
 
     const camera = sceneContainer.camera;
+    // Distances are measured from the boat; the screen position is projected with the camera.
+    const subPosition = sceneContainer.submarine.position;
     const distance = Math.sqrt(
-      (navpoint.position.x - camera.position.x) ** 2 +
-        (navpoint.position.y - camera.position.y) ** 2 +
-        (navpoint.position.z - camera.position.z) ** 2
+      (navpoint.position.x - subPosition.x) ** 2 +
+        (navpoint.position.y - subPosition.y) ** 2 +
+        (navpoint.position.z - subPosition.z) ** 2
     );
-    const difference = navpoint.position.y - camera.position.y;
+    const difference = navpoint.position.y - subPosition.y;
 
     const screenPos = this.toScreenPosition(sceneContainer, navpoint.position, camera);
     const label = `${navpoint.label} (${distance.toFixed(1)}m)`;

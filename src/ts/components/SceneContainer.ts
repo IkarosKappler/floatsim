@@ -224,7 +224,7 @@ export class SceneContainer implements ISceneContainer {
         this.cameraRig.update();
         this.stats.update();
         updateables.forEach(updateable => updateable.update(frame.elapsedTime, frame.deltaTime));
-        this.world.update(frame, this.camera.position);
+        this.world.update(frame, this.submarine.position);
       })
       .add("hudData", () => {
         // Update before the HUD is drawn, so the HUD shows this frame's state.

@@ -35,7 +35,7 @@ export class FogHandler {
   }
 
   updateFogColor() {
-    let curOffset = this.sceneContainer.camera.position.y;
+    let curOffset = this.sceneContainer.submarine.position.y;
     // var pct = (THREE.MathUtils.clamp(curOffset, zStartOffset, zMaxOffset) - zStartOffset) / (zMaxOffset - zStartOffset);
     if (
       curOffset >= this.sceneContainer.sceneData.deepFogDepth.max &&

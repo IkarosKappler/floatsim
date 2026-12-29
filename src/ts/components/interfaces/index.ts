@@ -3,6 +3,7 @@
  */
 
 import type preact from "preact";
+import type { SubmarineBody } from "../submarine/SubmarineBody";
 import type axios from "axios";
 import { PerlinTerrain } from "../environment/PerlinTerrain";
 import { SceneContainer } from "../SceneContainer";
@@ -191,6 +192,8 @@ export interface Navpoint {
 export interface ISceneContainer {
   readonly rendererSize: Size2Immutable;
   readonly camera: THREE.PerspectiveCamera;
+  /** The player's submarine; use `submarine.position` as the boat's position (the camera may be offset). */
+  readonly submarine: SubmarineBody;
   readonly clock: THREE.Clock;
   readonly collidableMeshes: Array<THREE.Object3D>;
   readonly terrainSegments: Array<PerlinTerrain>;
