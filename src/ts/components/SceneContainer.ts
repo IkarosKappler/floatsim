@@ -18,7 +18,7 @@
 
 import * as THREE from "three";
 import { SubmarineControls } from "./SubmarineControls";
-import { Stats } from "../Stats";
+import Stats from "three/examples/jsm/libs/stats.module.js";
 import { PerlinTerrain } from "./environment/PerlinTerrain";
 import { HudComponent } from "./hud/HudComponent";
 import {
@@ -33,7 +33,6 @@ import {
   UpdateableComponent
 } from "./interfaces";
 import { FogHandler } from "./environment/FogHandler";
-import { PhysicsHandler } from "./PhysicsHandler";
 import { Params } from "../utils/Params";
 import { AudioPlayer } from "../utils/AudioPlayer";
 import { FloatingParticles } from "./environment/FloatingParticles";
@@ -75,8 +74,6 @@ export class SceneContainer implements ISceneContainer {
   readonly gameLoop: GameLoop;
   readonly levelLoader: LevelLoader;
   private readonly hudDataProvider: HudDataProvider;
-  /** The Ammo.js physics demo, only if enabled by the URL param `physicsDemo=true`. */
-  private readonly physicsHandler: PhysicsHandler | null;
   private audioPlayer: AudioPlayer;
 
   private isGameRunning: boolean = false;
@@ -133,8 +130,8 @@ export class SceneContainer implements ISceneContainer {
     });
     this.controls.getGroundHeight = (x: number, z: number) => this.getGroundDepthAt(x, z);
 
-    this.stats = new (Stats as any).Stats();
-    document.body.appendChild(this.stats.domElement);
+    this.stats = Stats();
+    document.body.appendChild(this.stats.dom);
 
     this.hudDataProvider = new HudDataProvider(params, this.camera, this.controls, (x: number, z: number) =>
       this.getGroundDepthAt(x, z)
@@ -158,10 +155,6 @@ export class SceneContainer implements ISceneContainer {
       console.error("[SceneContainer] Failed to load the level content.", error);
     });
 
-    // The Ammo.js physics demo (its own hidden terrain plus falling test objects) is not used
-    // by the game yet. Enable it with the URL param `physicsDemo=true`.
-    this.physicsHandler = params.getBoolean("physicsDemo", false) ? new PhysicsHandler(this, terrain) : null;
-
     window.addEventListener("resize", () => this.onWindowResize());
     this.onWindowResize();
 
@@ -170,8 +163,8 @@ export class SceneContainer implements ISceneContainer {
     this.registerFrameSystems(updateables);
 
     this.initializationPromise = Promise.all([
-      // Start rendering (after the physics engine was started, if enabled).
-      (this.physicsHandler ? this.physicsHandler.start() : Promise.resolve(true)).then(() => this.gameLoop.start()),
+      // Start rendering
+      Promise.resolve().then(() => this.gameLoop.start()),
       // Only after the "Start" button was hit (user interaction) audio can play.
       this.initializeAudio()
     ]);
@@ -243,10 +236,6 @@ export class SceneContainer implements ISceneContainer {
         if (frame.elapsedTime - lastGameLogicTime > 1) {
           this.gameLogicManager.update(frame.elapsedTime, lastGameLogicTime);
           lastGameLogicTime = frame.elapsedTime;
-        }
-        // Update physics (only if the Ammo.js demo is enabled)
-        if (this.physicsHandler) {
-          this.physicsHandler.render(frame.deltaTime);
         }
       });
   }

@@ -4,8 +4,8 @@
  * @version 1.0.0
  */
 
-import type preact from "preact";
-import type axios from "axios";
+import * as preact from "preact";
+import axios from "axios";
 import { SceneContainer } from "./components/SceneContainer";
 import { FrontendUI } from "./dom/frontend/FrontendUI";
 import { KeyHandler } from "./io/KeyHandler";
@@ -20,13 +20,9 @@ console.log("Main script starting ...");
 globalThis.addEventListener("load", () => {
   console.log("[main] Initializing");
 
-  const preactLib = globalThis["preact"] as typeof preact;
-  const axiosLib = globalThis["axios"] as typeof axios;
-
-  console.log("[main] preact", preactLib);
   const globalLibs: IGlobalLibs = {
-    preact: preactLib,
-    axios: axiosLib
+    preact: preact,
+    axios: axios
   };
   // The globalLibs will be used by the MediaStorage singleton
   MediaStorage.globalLibs = globalLibs;
@@ -35,14 +31,14 @@ globalThis.addEventListener("load", () => {
   const GUP: Record<string, string> = gup();
   const params: Params = new Params(GUP);
 
-  console.log("SceneContainer", SceneContainer);
   const sceneContainer = new SceneContainer(params);
+  // Debug handle for the browser console (the bundle has no other globals).
+  globalThis["floatsim"] = { sceneContainer };
 
   const frontendUI = new FrontendUI(sceneContainer, globalLibs, params);
   console.log("frontendUI", frontendUI);
 
-  console.log(TweakPane);
-  const pane = new window["Tweakpane"].Pane({ title: "Params" }) as TweakPane.Pane;
+  const pane = new TweakPane.Pane({ title: "Params" });
   // Submarine speed (set speed via W/S, scale 0..10, negative = reverse)
   const speedFolder = pane.addFolder({ title: "Speed" });
   speedFolder.addMonitor(sceneContainer.controls, "setSpeed", { label: "set speed", format: (v: number) => v.toFixed(0) });

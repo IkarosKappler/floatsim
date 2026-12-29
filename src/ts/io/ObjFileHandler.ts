@@ -7,9 +7,9 @@
  */
 
 import * as THREE from "three";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader";
+import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { SceneContainer } from "../components/SceneContainer";
-import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader";
+import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { Size3Immutable, TripleImmutable } from "../components/interfaces";
 import { applyObjectScale } from "../utils/Helpers";
 

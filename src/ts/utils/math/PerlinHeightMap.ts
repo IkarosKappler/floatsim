@@ -1,4 +1,4 @@
-import { ImprovedNoise } from "three/examples/jsm/math/ImprovedNoise";
+import { ImprovedNoise } from "three/examples/jsm/math/ImprovedNoise.js";
 import { IHeightMap, Tuple } from "../../components/interfaces";
 import { CustomRandom } from "../Helpers";
 import { noise } from "./perlin";

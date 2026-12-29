@@ -54,8 +54,6 @@ export declare class SceneContainer implements ISceneContainer {
     readonly gameLoop: GameLoop;
     readonly levelLoader: LevelLoader;
     private readonly hudDataProvider;
-    /** The Ammo.js physics demo, only if enabled by the URL param `physicsDemo=true`. */
-    private readonly physicsHandler;
     private audioPlayer;
     private isGameRunning;
     private isGamePaused;

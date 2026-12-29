@@ -7,7 +7,7 @@
  * @version 1.0.0
  */
 
-import THREE from "three";
+import * as THREE from "three";
 import { IGlobalLibs, Size3Immutable } from "../components/interfaces";
 import { ObjFileHandler } from "./ObjFileHandler";
 

@@ -46,7 +46,6 @@ var SubmarineControls_1 = require("./SubmarineControls");
 var Stats_1 = require("../Stats");
 var HudComponent_1 = require("./hud/HudComponent");
 var FogHandler_1 = require("./environment/FogHandler");
-var PhysicsHandler_1 = require("./PhysicsHandler");
 var AudioPlayer_1 = require("../utils/AudioPlayer");
 var FloatingParticles_1 = require("./environment/FloatingParticles");
 var CockpitScene_1 = require("./cockpit/CockpitScene");
@@ -120,17 +119,14 @@ var SceneContainer = /** @class */ (function () {
         this.levelLoader.load(params).catch(function (error) {
             console.error("[SceneContainer] Failed to load the level content.", error);
         });
-        // The Ammo.js physics demo (its own hidden terrain plus falling test objects) is not used
-        // by the game yet. Enable it with the URL param `physicsDemo=true`.
-        this.physicsHandler = params.getBoolean("physicsDemo", false) ? new PhysicsHandler_1.PhysicsHandler(this, terrain) : null;
         window.addEventListener("resize", function () { return _this.onWindowResize(); });
         this.onWindowResize();
         // --- The main loop ---
         this.gameLoop = new GameLoop_1.GameLoop(this.clock, function () { return _this.tweakParams.isRendering; });
         this.registerFrameSystems(updateables);
         this.initializationPromise = Promise.all([
-            // Start rendering (after the physics engine was started, if enabled).
-            (this.physicsHandler ? this.physicsHandler.start() : Promise.resolve(true)).then(function () { return _this.gameLoop.start(); }),
+            // Start rendering
+            Promise.resolve().then(function () { return _this.gameLoop.start(); }),
             // Only after the "Start" button was hit (user interaction) audio can play.
             this.initializeAudio()
         ]);
@@ -200,10 +196,6 @@ var SceneContainer = /** @class */ (function () {
             if (frame.elapsedTime - lastGameLogicTime > 1) {
                 _this.gameLogicManager.update(frame.elapsedTime, lastGameLogicTime);
                 lastGameLogicTime = frame.elapsedTime;
-            }
-            // Update physics (only if the Ammo.js demo is enabled)
-            if (_this.physicsHandler) {
-                _this.physicsHandler.render(frame.deltaTime);
             }
         });
     };

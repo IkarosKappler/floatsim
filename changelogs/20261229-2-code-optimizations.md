@@ -69,3 +69,45 @@ The four frame systems run in this order: `simulation`, `hudData`, `render`, `ga
 The one error in the test run was the browser blocking audio, because my test started the game without a click. That isn't a bug.
 
 `SceneContainer` still owns the game state and the render order. If it grows again, the next candidate to pull out is a small `GameSession` class for start, pause, chapter end, docking and the shutter. Nothing is committed yet.
+
+
+
+## Prompt
+--- migrate build pipeline ---
+
+
+
+>>
+The game page now loads a single webpack bundle instead of roughly 80 hand-ordered `<script>` tags. Everything I tested in headless Chrome works the same as before.
+
+**New commands**
+
+| Command | What it does |
+|---|---|
+| `npm run build` | Type check (`tsc --noEmit`), then a production bundle, `dist/floatsim.bundle.js` (about 1 MB with all libraries) |
+| `npm run build-dev` | Faster development bundle, not minified |
+| `npm run watch` | Development bundle, rebuilt on every save |
+| `npm run typecheck` | Type check only |
+| `npm run build-legacy` | The old per-file `tsc` output, only for the test pages in `dist/tests/` |
+
+**What changed**
+- **[webpack.config.js](webpack.config.js):** rewritten. Entry is `src/ts/main.ts`. ts-loader now only transpiles (type checking is the separate `tsc` step) and outputs modern ES2019 modules instead of ES5/CommonJS. I removed the duplicate `webpack-dev.config.js`; it's replaced by `--mode development`.
+- **Libraries from npm instead of globals:** three.js (same version, 0.150.1), its loaders, preact, axios, Tweakpane and Stats are now normal imports. `main.ts` no longer reads `globalThis["preact"]` or `window["Tweakpane"]`. Stats uses the three.js module, so the hand-written `Stats.d.ts` is gone.
+- **rpg-dialogue-js:** its npm package only contains TypeScript sources, so the bundle uses the same compiled copy the page ran before. I moved it from `dist/lib/` to [vendor/rpg-dialogue-js/](vendor/rpg-dialogue-js/), so no build input lives in the output folder.
+- **Two real bugs found:** `Chatper00.ts` and `MediaStorage.ts` used `import THREE from "three"`. three.js has no default export, so that only worked because of the fake `require`; in the bundle `THREE` would have been `undefined`. Fixed to `import * as THREE`.
+- **[dist/main.html](dist/main.html):** only the stylesheets and `<script src="floatsim.bundle.js" defer>` remain.
+- **Debug handle:** `globalThis.floatsim.sceneContainer` gives you access to the game from the browser console. The bundle has no other globals.
+
+**Checked in headless Chrome**
+- Only the bundle loads, and none of the old globals (`THREE`, `require`, `preact`, …) exist.
+- The preact start screen renders.
+- The OBJ, FBX and Collada models load, and all 9 terrain tiles and 6 navpoints are there.
+- Tweakpane, Stats and the HUD work, and the sub moves (12.1 units in 4 s at set speed 5).
+- Docking opens the station dialogue (rpg-dialogue-js with axios).
+- The only errors were the browser blocking audio (my test started the game without a click), plus the 404s for `img/bgtile2.png` and the favicon, which were there before.
+
+**Not done yet (step 2)**
+1. **The four test pages** in `dist/tests/` still use the old setup: `module.js`, per-file output, and the UMD libraries in `dist/lib/`. They also reference `CausticShaderMaterial.js`, which I deleted as "dead" in the quick wins without noticing these pages. That causes only 404s, because their code doesn't use it, but I should have caught it. Once they're moved to the bundler too, the old output can go: `dist/components/`, `dist/utils/` and so on, `module.js`, `main.js`, `dist/lib/three`, `preact`, `tweakpane`, `axios` and `plotboilerplate`, plus the rollup scripts.
+2. **Whether to track the bundle in git:** `dist/floatsim.bundle.js` is currently untracked. If you deploy by pulling the repo onto a server, commit it. Otherwise it should go in `.gitignore`.
+
+Nothing is committed, and the Ammo.js removal from the previous step is also still uncommitted. This would be a good point to commit before step 2.

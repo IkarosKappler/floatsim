@@ -7,7 +7,7 @@
  * @version 1.0.0
  */
 
-import THREE from "three";
+import * as THREE from "three";
 import { SceneContainer } from "../../components/SceneContainer";
 import { PerlinTerrain } from "../../components/environment/PerlinTerrain";
 import { NavigationEventListener, Navpoint, Triple } from "../../components/interfaces";

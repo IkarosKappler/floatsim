@@ -4,11 +4,11 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "compile-typescript": "tsc -p tsconfig.json --esModuleInterop",
-    "_build": "npm run compile-typescript && npm run webpack",
-    "_build-dev": "npm run compile-typescript && npm run webpack-dev",
-    "webpack": "webpack --config webpack.config.js",
-    "webpack-dev": "webpack --config webpack-dev.config.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "npm run typecheck && webpack --mode production",
+    "build-dev": "webpack --mode development",
+    "watch": "webpack --mode development --watch",
+    "build-legacy": "tsc -p tsconfig.json --esModuleInterop",
     "rollup-nodejs-cjs": "npx rollup dist/lib/three/examples/jsm/controls/OrbitControls.js --file dist/lib/three/examples/cjs/controls/OrbitControls.js --format cjs",
     "rollup-browser-umd": "npm run rollup-browser-umd-orbitcontrols && npm run rollup-browser-umd-imporovednoise && npm run rollup-browser-umd-sceneutils && npm run rollup-browser-umd-buffergeometryutils && npm run rollup-browser-umd-firstpersoncontrols && npm run rollup-browser-umd-stats && npm run rollup-browser-umd-effectcomposer && npm run rollup-browser-umd-renderpass && npm run rollup-browser-umd-shaderpass && npm run rollup-browser-umd-objloader && npm run rollup-browser-umd-mtlloader && npm run rollup-browser-umd-tgaloader && npm run rollup-browser-umd-colladaloader && npm run rollup-browser-umd-curves && npm run rollup-browser-umd-fflate && npm run rollup-browser-umd-fbxloader",
     "rollup-browser-umd-fflate": "npx rollup dist/lib/three/examples/jsm/libs/fflate.module.js --file dist/lib/three/examples/umd/libs/fflate.module.js --format umd --name \"fflate.module\"",
@@ -33,7 +33,6 @@
     "rollup-browser-umd-shaderpass": "npx rollup dist/lib/three/examples/jsm/postprocessing/ShaderPass.js --file dist/lib/three/examples/umd/postprocessing/ShaderPass.js --format umd --name \"ShaderPass\"",
     "copy-libs": "shx",
     "start-ts": "webpack-dev-server --hot --port 3000 --open",
-    "start-wp": "webpack --config webpack.config.js --watch",
     "serve": "python3 -m http.server 8000",
     "server": "npm run serve",
     "test": "echo \"Error: no test specified\" && exit 1"
@@ -59,7 +58,6 @@
   },
   "dependencies": {
     "@types/three": "^0.149.0",
-    "ammojs-typed": "^1.0.6",
     "install": "^0.13.0",
     "npm": "^9.6.1",
     "perlin": "^1.0.0",

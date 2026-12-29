@@ -1,49 +1,57 @@
-module.exports = {
-  mode: "production",
+/**
+ * Bundles the game (src/ts/main.ts) and all its libraries into dist/floatsim.bundle.js.
+ *
+ *   npm run build        type check + production bundle
+ *   npm run build-dev    development bundle (faster, readable)
+ *   npm run watch        development bundle, rebuilt on every change
+ *
+ * Type checking is done by `tsc --noEmit` (npm run typecheck); ts-loader only transpiles.
+ */
 
-  // Enable sourcemaps for debugging webpack's output.
+const path = require("path");
+
+module.exports = (_env, argv) => ({
+  mode: argv.mode || "production",
+  entry: "./src/ts/main.ts",
+  output: {
+    path: path.resolve(__dirname, "dist"),
+    filename: "floatsim.bundle.js"
+  },
   devtool: "source-map",
 
   resolve: {
-    // Add '.ts' and '.tsx' as resolvable extensions.
-    extensions: [".js", ".ts", ".tsx"]
+    extensions: [".ts", ".tsx", ".js"],
+    alias: {
+      // The page used a compiled (CommonJS) build of rpg-dialogue-js; the npm package only
+      // contains the TypeScript sources. Bundle the same compiled build (vendored).
+      "rpg-dialogue-js$": path.resolve(__dirname, "vendor/rpg-dialogue-js/lib-cjs/RPGDialogue.js")
+    }
   },
 
   module: {
     rules: [
       {
-        test: /\.ts(x?)$/,
+        test: /\.tsx?$/,
         exclude: /node_modules/,
-        use: [
-          {
-            loader: "ts-loader"
+        use: {
+          loader: "ts-loader",
+          options: {
+            // Type checking is done separately by `tsc --noEmit`.
+            transpileOnly: true,
+            compilerOptions: {
+              // ES modules let webpack tree-shake; no need for ES5 any more.
+              module: "esnext",
+              target: "es2019",
+              declaration: false,
+              sourceMap: true
+            }
           }
-        ]
-      },
-      // All output '.js' files will have any sourcemaps re-processed by 'source-map-loader'.
-      {
-        enforce: "pre",
-        test: /\.js$/,
-        loader: "source-map-loader"
+        }
       }
     ]
   },
 
   performance: {
-    hints: false, // 'error'
-    maxEntrypointSize: 400000
-  },
-
-  // When importing a module whose path matches one of the following, just
-  // assume a corresponding global variable exists and use that instead.
-  // This is important because it allows us to avoid bundling all of our
-  // dependencies, which allows browsers to cache those libraries between builds.
-  //   externals: {
-  //     "react": "React",
-  //     "react-dom": "ReactDOM"
-  //   }
-
-  externals: {
-    "THREE": "three"
+    hints: false
   }
-};
+});
