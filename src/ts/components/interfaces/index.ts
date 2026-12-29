@@ -9,6 +9,8 @@ import { SceneContainer } from "../SceneContainer";
 
 export interface DirectionalRotation {
   upAngle: number;
+  /** Left/right inclination (bank) in radians. Positive = right side up (rolled counter-clockwise). */
+  rollAngle: number;
 }
 
 export interface HUDData {

@@ -238,7 +238,7 @@ export class SceneContainer implements ISceneContainer {
     this.hudData = {
       depth: this.camera.position.y,
       groundDepth: 0.0,
-      shipRotation: { upAngle: 0.0 },
+      shipRotation: { upAngle: 0.0, rollAngle: 0.0 },
       pressure: 0.0,
       temperature: 0.0,
       isThermometerDamaged: false,
@@ -287,6 +287,7 @@ export class SceneContainer implements ISceneContainer {
 
         // Update HUD data
         this.hudData.shipRotation.upAngle = this.getShipVerticalInclination();
+        this.hudData.shipRotation.rollAngle = this.getShipRollInclination();
         this.hudData.depth = this.camera.position.y;
         this.hudData.groundDepth =
           this.getGroundDepthAt(this.camera.position.x, this.camera.position.z, terrain) - this.hudData.depth;
@@ -727,6 +728,16 @@ export class SceneContainer implements ISceneContainer {
     const isNegative = worldDir.y < 0;
     const angle = worldDir.angleTo(horizontalVector);
     return isNegative ? -angle : angle;
+  }
+
+  /**
+   * Get the left/right inclination (bank) of the ship in radians.
+   * Measured as the angle between the camera's local right axis and the horizontal plane.
+   * Positive means the right side is up.
+   */
+  getShipRollInclination() {
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    return Math.asin(THREE.MathUtils.clamp(right.y, -1.0, 1.0));
   }
 
   getGroundDepthAt(xPosAbs: number, zPosAbs: number, terrain: PerlinTerrain) {

@@ -35,6 +35,7 @@
     "start-ts": "webpack-dev-server --hot --port 3000 --open",
     "start-wp": "webpack --config webpack.config.js --watch",
     "serve": "python3 -m http.server 8000",
+    "server": "npm run serve",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

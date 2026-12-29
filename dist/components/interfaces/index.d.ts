@@ -6,6 +6,8 @@ import type axios from "axios";
 import { PerlinTerrain } from "../environment/PerlinTerrain";
 export interface DirectionalRotation {
     upAngle: number;
+    /** Left/right inclination (bank) in radians. Positive = right side up (rolled counter-clockwise). */
+    rollAngle: number;
 }
 export interface HUDData {
     depth: number;

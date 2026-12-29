@@ -59,6 +59,12 @@ export declare class SceneContainer implements ISceneContainer {
     addBuoyAt(targetPosition: THREE.Vector3): Promise<THREE.Object3D>;
     private addGeometer;
     getShipVerticalInclination(): number;
+    /**
+     * Get the left/right inclination (bank) of the ship in radians.
+     * Measured as the angle between the camera's local right axis and the horizontal plane.
+     * Positive means the right side is up.
+     */
+    getShipRollInclination(): number;
     getGroundDepthAt(xPosAbs: number, zPosAbs: number, terrain: PerlinTerrain): number;
     addVisibleBoundingBox(object: THREE.Object3D, color?: THREE.ColorRepresentation): void;
     initializeAudio(): Promise<void>;
