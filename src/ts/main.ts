@@ -68,7 +68,9 @@ globalThis.addEventListener("load", () => {
   sonar.addInput(sceneContainer.tweakParams, "sonarEnabled", { label: "sonar on" });
   sonar.addInput(sceneContainer.tweakParams, "sonarRange", { label: "range", min: 25, max: 1000, step: 5 });
   sonar.addInput(sceneContainer.tweakParams, "sonarDensity", { label: "density", min: 4, max: 128, step: 1 });
+  sonar.addInput(sceneContainer.tweakParams, "sonarMode", { label: "mode", options: { sweep: "sweep", ping: "ping" } });
   sonar.addInput(sceneContainer.tweakParams, "sonarSweepTime", { label: "sweep time (s)", min: 0.0, max: 10.0, step: 0.1 });
+  sonar.addInput(sceneContainer.tweakParams, "sonarPingTime", { label: "ping time (s)", min: 0.0, max: 10.0, step: 0.1 });
   pane.addInput(sceneContainer.tweakParams, "isRendering");
   pane.addInput(sceneContainer.tweakParams, "highlightHudFragments");
   pane.addInput(sceneContainer.tweakParams, "cutsceneShutterValue", {

@@ -12,11 +12,15 @@ import { CockpitScene } from "./CockpitScene";
  *    sonar box. The miniature is rotated with the ship's heading (forward = away from the
  *    viewer) and tilted, so it is seen from above at an angle. Points are colored by their
  *    height relative to the submarine; ground above the sub's level is shown in red.
- *    The sea floor is measured by a rotating beam: each frame only the points inside the
- *    sector the beam passed since the last frame are re-measured, one full sweep takes
- *    `sonarSweepTime` seconds (independent of the frame rate). Points
- *    light up when the beam passes and fade until the next pass. Each measured point keeps
- *    its world position, so it moves correctly with the sub between two sweeps.
+ *    The sea floor is re-measured progressively, depending on `sonarMode`:
+ *     - "sweep": a rotating beam; each frame only the points inside the sector the beam
+ *       passed since the last frame are re-measured. One full turn takes `sonarSweepTime` seconds.
+ *     - "ping": a ring expanding from the sub to the corners of the range; each frame only the
+ *       points the ring passed since the last frame are re-measured. One ping takes
+ *       `sonarPingTime` seconds, then the next ping starts at the center.
+ *    Both are time-based (independent of the frame rate). Points light up when they are
+ *    measured and fade until the next pass. Each measured point keeps its world position,
+ *    so it moves correctly with the sub between two passes.
  *  - Sonar off: the points are arranged on an idle sphere.
  *
  * @author   Ikaros Kappler
@@ -24,7 +28,8 @@ import { CockpitScene } from "./CockpitScene";
  * @modified 2026-12-29 Added the sea floor miniature (sonarRange, sonarDensity) and the on/off mode.
  * @modified 2026-12-29 Added the rotating scan beam (sonarScanFrames).
  * @modified 2026-12-29 The sweep is time-based now (sonarSweepTime in seconds).
- * @version  1.3.0
+ * @modified 2026-12-29 Added the "ping" mode (sonarMode, sonarPingTime).
+ * @version  1.4.0
  */
 export declare class SonarComponent {
     private readonly cockpitScene;
@@ -37,6 +42,7 @@ export declare class SonarComponent {
     private readonly points;
     private readonly subMarker;
     private readonly sweepLine;
+    private readonly pingRing;
     private pointsGeometry;
     /** Number of points the current geometry can hold. */
     private capacity;
@@ -47,6 +53,9 @@ export declare class SonarComponent {
     private slotScanTime;
     /** Current beam angle (radians, in the world x-z plane, measured from +x towards +z). */
     private sweepAngle;
+    /** Current radius of the ping ring (world units). */
+    private pingRadius;
+    private static readonly PING_RING_SEGMENTS;
     /** Elapsed time (seconds) of the last scan, null before the first scan. */
     private lastScanTime;
     private static readonly DEFAULT_OFFSET;
@@ -69,6 +78,13 @@ export declare class SonarComponent {
     private static makeSubMarker;
     /** The beam: a line from the center to the border of the miniature (updated each frame). */
     private static makeSweepLine;
+    /** The ping: a ring around the sub (vertices updated each frame). */
+    private static makePingRing;
+    /**
+     * Update the ping ring to the given radius (sonar box units). Parts outside the sonar box are
+     * clamped to its border, so the ring turns into a rounded square near the corners.
+     */
+    private updatePingRing;
     private initVisualBox;
     /**
      * Make sure the points geometry can hold `count` points and draws exactly `count` points.
@@ -78,8 +94,8 @@ export declare class SonarComponent {
     /** (Re-)allocate the sample slots if the density changed. */
     private ensureSlots;
     /**
-     * Advance the scan beam, re-measure the sea floor inside the beam's sector and write
-     * the miniature of all measured samples into the points geometry.
+     * Advance the scan (beam or ping ring), re-measure the sea floor in the area it passed since
+     * the last frame and write the miniature of all measured samples into the points geometry.
      */
     private scanMap;
     /**

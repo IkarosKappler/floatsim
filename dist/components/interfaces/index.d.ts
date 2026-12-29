@@ -51,6 +51,7 @@ export interface Triple<T> {
     y: T;
     z: T;
 }
+export type SonarMode = "sweep" | "ping";
 export interface TweakParams {
     compassX: number;
     compassY: number;
@@ -64,8 +65,12 @@ export interface TweakParams {
     sonarRange: number;
     /** Number of scan points along each axis of the scanned square (total points = sonarDensity^2). */
     sonarDensity: number;
+    /** How the sonar re-measures the sea floor: a rotating beam ("sweep") or an expanding ring ("ping"). */
+    sonarMode: SonarMode;
     /** Seconds the sonar beam needs for one full sweep (0 = re-scan everything each frame, no beam). */
     sonarSweepTime: number;
+    /** Seconds a ping needs to expand from the sub to the corners of the sonar range (0 = re-scan everything each frame, no ring). */
+    sonarPingTime: number;
     isRendering: boolean;
     highlightHudFragments: boolean;
     cutsceneShutterValue: number;
