@@ -65,6 +65,10 @@ globalThis.addEventListener("load", () => {
     min: -150,
     max: 150
   });
+  sonar.addInput(sceneContainer.tweakParams, "sonarEnabled", { label: "sonar on" });
+  sonar.addInput(sceneContainer.tweakParams, "sonarRange", { label: "range", min: 25, max: 1000, step: 5 });
+  sonar.addInput(sceneContainer.tweakParams, "sonarDensity", { label: "density", min: 4, max: 128, step: 1 });
+  sonar.addInput(sceneContainer.tweakParams, "sonarSweepTime", { label: "sweep time (s)", min: 0.0, max: 10.0, step: 0.1 });
   pane.addInput(sceneContainer.tweakParams, "isRendering");
   pane.addInput(sceneContainer.tweakParams, "highlightHudFragments");
   pane.addInput(sceneContainer.tweakParams, "cutsceneShutterValue", {
@@ -120,6 +124,11 @@ globalThis.addEventListener("load", () => {
       } else {
         sceneContainer.messageBox.showMessage(`There is no next nav point.`);
       }
+    })
+    .down("o", (e: KeyboardEvent) => {
+      sceneContainer.tweakParams.sonarEnabled = !sceneContainer.tweakParams.sonarEnabled;
+      pane.refresh();
+      sceneContainer.messageBox.showMessage(`Sonar ${sceneContainer.tweakParams.sonarEnabled ? "on" : "off"}.`);
     })
     .down("p", (e: KeyboardEvent) => {
       console.log("[main] Pausing/unpausing game");

@@ -58,6 +58,14 @@ export interface TweakParams {
     sonarX: number;
     sonarY: number;
     sonarZ: number;
+    /** If false the sonar shows its idle sphere instead of the sea floor. */
+    sonarEnabled: boolean;
+    /** Sonar range in world units: the sonar shows the sea floor up to this distance from the sub (half the edge length of the scanned square). */
+    sonarRange: number;
+    /** Number of scan points along each axis of the scanned square (total points = sonarDensity^2). */
+    sonarDensity: number;
+    /** Seconds the sonar beam needs for one full sweep (0 = re-scan everything each frame, no beam). */
+    sonarSweepTime: number;
     isRendering: boolean;
     highlightHudFragments: boolean;
     cutsceneShutterValue: number;
@@ -159,6 +167,11 @@ export interface ISceneContainer {
     readonly collidableMeshes: Array<THREE.Object3D>;
     readonly terrainSegments: Array<PerlinTerrain>;
     readonly navpoints: Array<Navpoint>;
+    /**
+     * Get the absolute ground height at the given world position.
+     * @returns The height or NEGATIVE_INFINITY if there is no terrain at this position (yet).
+     */
+    getGroundDepthAt(xPosAbs: number, zPosAbs: number): number;
 }
 export interface UpdateableComponent {
     update(elapsedTime: number, deltaTime: number): any;
