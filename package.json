@@ -8,8 +8,6 @@
     "build": "npm run typecheck && webpack --mode production",
     "build-dev": "webpack --mode development",
     "watch": "webpack --mode development --watch",
-    "copy-libs": "shx",
-    "start-ts": "webpack-dev-server --hot --port 3000 --open",
     "serve": "python3 -m http.server 8000",
     "server": "npm run serve",
     "test": "echo \"Error: no test specified\" && exit 1"
@@ -39,7 +37,6 @@
     "three": "^0.150.1",
     "three-geometry-hellfix": "^1.1.0",
     "tweakpane": "^3.1.7",
-    "wavesurfer.js": "^6.6.1",
-    "webpack-dev-server": "^4.11.1"
+    "wavesurfer.js": "^6.6.1"
   }
 }
