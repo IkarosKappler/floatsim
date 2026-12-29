@@ -31,6 +31,8 @@ export declare class SceneContainer implements ISceneContainer {
     readonly clock: THREE.Clock;
     readonly collidableMeshes: Array<THREE.Object3D>;
     readonly terrainSegments: Array<PerlinTerrain>;
+    /** Generates the endless sea floor tiles around the player. */
+    private terrainManager;
     readonly navpoints: Array<Navpoint>;
     readonly gameLogicManager: GameLogicManager;
     readonly messageBox: MessageBox;
@@ -65,7 +67,14 @@ export declare class SceneContainer implements ISceneContainer {
      * Positive means the right side is up.
      */
     getShipRollInclination(): number;
-    getGroundDepthAt(xPosAbs: number, zPosAbs: number, terrain: PerlinTerrain): number;
+    /**
+     * Get the absolute ground height at the given world position, looked up in the
+     * terrain tile containing it. The `terrain` parameter is only a fallback (kept for
+     * backwards compatibility) in case the tile manager does not know the position.
+     *
+     * @returns The ground height or NEGATIVE_INFINITY if no tile was generated there (yet).
+     */
+    getGroundDepthAt(xPosAbs: number, zPosAbs: number, terrain?: PerlinTerrain): number;
     addVisibleBoundingBox(object: THREE.Object3D, color?: THREE.ColorRepresentation): void;
     initializeAudio(): Promise<void>;
     onWindowResize(): void;

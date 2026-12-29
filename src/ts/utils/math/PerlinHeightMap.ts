@@ -20,7 +20,9 @@ export class PerlinHeightMap implements IHeightMap {
    *
    * @param widthSegments
    * @param depthSegments
-   * @param options
+   * @param options - `offset` is the position of this map in the global noise grid, in grid cells.
+   *                  To make a seamless neighbour, offset by `widthSegments - 1` / `depthSegments - 1`
+   *                  (the edge vertices are shared).
    * @returns PerlinHeightMap
    */
   constructor(
@@ -54,9 +56,9 @@ export class PerlinHeightMap implements IHeightMap {
     const perlin = new ImprovedNoise();
     const getHeight = (x: number, y: number, z: number): number => {
       if (useCustomNoise) {
-        return noise.perlin3(offset.x + x, offset.y + y, z);
+        return noise.perlin3(x, y, z);
       } else {
-        return perlin.noise(offset.x + x, offset.y + y, z);
+        return perlin.noise(x, y, z);
       }
     };
 
@@ -73,8 +75,11 @@ export class PerlinHeightMap implements IHeightMap {
 
     for (let j = 0; j < iterations; j++) {
       for (let i = 0; i < size; i++) {
-        const x = i % widthSegments;
-        const y = ~~(i / widthSegments);
+        // The offset is measured in grid cells (not in noise space), so it is applied
+        // before dividing by the resolution. This way all octaves are shifted consistently
+        // and adjacent height maps (offset by `segments - 1`) share identical edge values.
+        const x = (i % widthSegments) + offset.x;
+        const y = ~~(i / widthSegments) + offset.y;
         // Map pValue from [-1...1] to [0...1] ?
         // const pValue = (1.0 + getHeight(x / resolution, y / resolution, z)) / 2.0;
         const pValue = getHeight(x / resolution, y / resolution, z);

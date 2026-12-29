@@ -13,7 +13,9 @@ var PerlinHeightMap = /** @class */ (function () {
      *
      * @param widthSegments
      * @param depthSegments
-     * @param options
+     * @param options - `offset` is the position of this map in the global noise grid, in grid cells.
+     *                  To make a seamless neighbour, offset by `widthSegments - 1` / `depthSegments - 1`
+     *                  (the edge vertices are shared).
      * @returns PerlinHeightMap
      */
     function PerlinHeightMap(widthSegments, depthSegments, options) {
@@ -39,10 +41,10 @@ var PerlinHeightMap = /** @class */ (function () {
         var perlin = new ImprovedNoise_1.ImprovedNoise();
         var getHeight = function (x, y, z) {
             if (useCustomNoise) {
-                return perlin_1.noise.perlin3(offset.x + x, offset.y + y, z);
+                return perlin_1.noise.perlin3(x, y, z);
             }
             else {
-                return perlin.noise(offset.x + x, offset.y + y, z);
+                return perlin.noise(x, y, z);
             }
         };
         var randomizer = new Helpers_1.CustomRandom(seed);
@@ -56,8 +58,11 @@ var PerlinHeightMap = /** @class */ (function () {
         var computationalMin = 0.0;
         for (var j = 0; j < iterations; j++) {
             for (var i = 0; i < size; i++) {
-                var x = i % widthSegments;
-                var y = ~~(i / widthSegments);
+                // The offset is measured in grid cells (not in noise space), so it is applied
+                // before dividing by the resolution. This way all octaves are shifted consistently
+                // and adjacent height maps (offset by `segments - 1`) share identical edge values.
+                var x = (i % widthSegments) + offset.x;
+                var y = ~~(i / widthSegments) + offset.y;
                 // Map pValue from [-1...1] to [0...1] ?
                 // const pValue = (1.0 + getHeight(x / resolution, y / resolution, z)) / 2.0;
                 var pValue = getHeight(x / resolution, y / resolution, z);

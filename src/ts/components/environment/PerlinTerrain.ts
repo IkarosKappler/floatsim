@@ -65,8 +65,17 @@ export class PerlinTerrain {
   getHeightAtRelativePosition(x: number, z: number): number {
     // Convert absolute positions inside [0..x..width] and [0..y..depth]
     // to relative values inside the height map.
-    const xRel: number = Math.floor((x / this.worldSize.width) * this.heightMap.widthSegments);
-    const zRel: number = Math.floor((z / this.worldSize.depth) * this.heightMap.depthSegments);
+    // The mesh has (segments - 1) cells between its vertices, so map to the nearest vertex.
+    const xRel: number = THREE.MathUtils.clamp(
+      Math.round((x / this.worldSize.width) * (this.heightMap.widthSegments - 1)),
+      0,
+      this.heightMap.widthSegments - 1
+    );
+    const zRel: number = THREE.MathUtils.clamp(
+      Math.round((z / this.worldSize.depth) * (this.heightMap.depthSegments - 1)),
+      0,
+      this.heightMap.depthSegments - 1
+    );
     // const i: number = Math.max(0, Math.min(zRel * this.heightMap.depthSegments + xRel, this.heightMap.data.length - 1));
     const i: number = this.heightMap.getOffset(xRel, zRel);
     // return this.heightMap.data[i] * this.worldSize.height;

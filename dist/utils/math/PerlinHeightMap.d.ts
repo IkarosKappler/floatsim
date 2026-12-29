@@ -15,7 +15,9 @@ export declare class PerlinHeightMap implements IHeightMap {
      *
      * @param widthSegments
      * @param depthSegments
-     * @param options
+     * @param options - `offset` is the position of this map in the global noise grid, in grid cells.
+     *                  To make a seamless neighbour, offset by `widthSegments - 1` / `depthSegments - 1`
+     *                  (the edge vertices are shared).
      * @returns PerlinHeightMap
      */
     constructor(widthSegments: number, depthSegments: number, options?: {
