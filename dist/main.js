@@ -61,10 +61,7 @@ globalThis.addEventListener("load", function () {
     speedFolder.addMonitor(sceneContainer.controls, "setSpeed", { label: "set speed", format: function (v) { return v.toFixed(0); } });
     speedFolder.addMonitor(sceneContainer.controls, "currentSpeed", { label: "speed", format: function (v) { return v.toFixed(1); } });
     speedFolder.addMonitor(sceneContainer.controls, "currentSpeed", { label: "speed graph", view: "graph", min: -3, max: 12 });
-    pane.addInput(sceneContainer.tweakParams, "compassZ", {
-        min: -150,
-        max: 150
-    });
+    speedFolder.expanded = false;
     var sonar = pane.addFolder({ title: "Sonar" });
     sonar.addInput(sceneContainer.tweakParams, "sonarX", {
         min: -350,
@@ -84,21 +81,27 @@ globalThis.addEventListener("load", function () {
     sonar.addInput(sceneContainer.tweakParams, "sonarMode", { label: "mode", options: { sweep: "sweep", ping: "ping" } });
     sonar.addInput(sceneContainer.tweakParams, "sonarSweepTime", { label: "sweep time (s)", min: 0.0, max: 10.0, step: 0.1 });
     sonar.addInput(sceneContainer.tweakParams, "sonarPingTime", { label: "ping time (s)", min: 0.0, max: 10.0, step: 0.1 });
-    pane.addInput(sceneContainer.tweakParams, "isRendering");
-    pane.addInput(sceneContainer.tweakParams, "highlightHudFragments");
-    pane.addInput(sceneContainer.tweakParams, "cutsceneShutterValue", {
+    sonar.expanded = false;
+    var hud = pane.addFolder({ title: "HUD" });
+    hud.addInput(sceneContainer.tweakParams, "compassZ", {
+        min: -150,
+        max: 150
+    });
+    hud.addInput(sceneContainer.tweakParams, "isRendering");
+    hud.addInput(sceneContainer.tweakParams, "highlightHudFragments");
+    hud.addInput(sceneContainer.tweakParams, "cutsceneShutterValue", {
         min: 0.0,
         max: 1.0
     });
-    pane.addInput(sceneContainer.tweakParams, "fontSize", {
+    hud.addInput(sceneContainer.tweakParams, "fontSize", {
         min: 7.0,
         max: 22.0
     });
-    pane.addInput(sceneContainer.tweakParams, "lineHeight", {
+    hud.addInput(sceneContainer.tweakParams, "lineHeight", {
         min: 7.0,
         max: 22.0
     });
-    pane
+    hud
         .addInput(sceneContainer.tweakParams, "cameraFov", {
         min: 10.0,
         max: 90.0
@@ -107,7 +110,7 @@ globalThis.addEventListener("load", function () {
         sceneContainer.camera.fov = ev.value;
         sceneContainer.camera.updateProjectionMatrix();
     });
-    pane
+    hud
         .addInput(sceneContainer.tweakParams, "fogDensity", {
         min: 0.0,
         max: 0.015
@@ -115,7 +118,7 @@ globalThis.addEventListener("load", function () {
         .on("change", function (ev) {
         sceneContainer.scene.fog.density = ev.value;
     });
-    pane
+    hud
         .addInput(sceneContainer.hudData, "batteryCharge", {
         min: 0.0,
         max: 1.0
@@ -123,12 +126,12 @@ globalThis.addEventListener("load", function () {
         .on("change", function (ev) {
         // console.log(" batteryCharge changed: " + JSON.stringify(ev.value));
     });
-    pane.addInput(sceneContainer.hudData, "isBatteryDamaged");
-    pane.addInput(sceneContainer.hudData, "isThermometerDamaged");
-    pane.addInput(sceneContainer.hudData, "isDockingPossible");
-    pane.addInput(sceneContainer.hudData, "isRadiationDanger");
-    pane.addInput(sceneContainer.hudData, "isCorrosionDanger");
-    pane.expanded = false;
+    hud.addInput(sceneContainer.hudData, "isBatteryDamaged");
+    hud.addInput(sceneContainer.hudData, "isThermometerDamaged");
+    hud.addInput(sceneContainer.hudData, "isDockingPossible");
+    hud.addInput(sceneContainer.hudData, "isRadiationDanger");
+    hud.addInput(sceneContainer.hudData, "isCorrosionDanger");
+    hud.expanded = false;
     var keyHandler = new KeyHandler_1.KeyHandler({ element: document.body, trackAll: false });
     keyHandler
         .down("h", function (e) {
