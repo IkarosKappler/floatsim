@@ -83,7 +83,9 @@ export class TerrainManager {
     // Neighbouring tiles share their edge vertices: shift by (segments - 1) grid cells.
     const heightMap: IHeightMap = new PerlinHeightMap(segments, segments, {
       ...perlinOptions,
-      offset: { x: i * (segments - 1), y: j * (segments - 1) }
+      offset: { x: i * (segments - 1), y: j * (segments - 1) },
+      // The texture shading needs heights 2 cells beyond the tile border to be seamless.
+      padding: 2
     });
 
     const center = new THREE.Vector3(i * tileSize.width, 0, j * tileSize.depth);

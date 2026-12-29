@@ -19,18 +19,22 @@ var PerlinHeightMap = /** @class */ (function () {
      * @returns PerlinHeightMap
      */
     function PerlinHeightMap(widthSegments, depthSegments, options) {
-        var _a, _b, _c, _d, _e, _f;
+        var _a, _b, _c, _d, _e, _f, _g;
         this.widthSegments = widthSegments;
         this.depthSegments = depthSegments;
         var iterations = (_a = options === null || options === void 0 ? void 0 : options.iterations) !== null && _a !== void 0 ? _a : 5;
         var initialQuality = (_b = options === null || options === void 0 ? void 0 : options.quality) !== null && _b !== void 0 ? _b : 1.5;
         var offset = { x: (_d = (_c = options === null || options === void 0 ? void 0 : options.offset) === null || _c === void 0 ? void 0 : _c.x) !== null && _d !== void 0 ? _d : 0, y: (_f = (_e = options === null || options === void 0 ? void 0 : options.offset) === null || _e === void 0 ? void 0 : _e.y) !== null && _f !== void 0 ? _f : 0 };
+        // An extra margin of grid cells around the map (from the same noise field).
+        var padding = Math.max(0, Math.floor((_g = options === null || options === void 0 ? void 0 : options.padding) !== null && _g !== void 0 ? _g : 0));
+        var paddedWidth = widthSegments + 2 * padding;
+        var paddedDepth = depthSegments + 2 * padding;
         // console.log("iterations", iterations, "initialQuality", initialQuality);
         var useCustomNoise = true;
         var seed = Math.PI / 4;
-        var size = widthSegments * depthSegments;
+        var size = paddedWidth * paddedDepth;
         // this.data = new Uint8Array(size);
-        this.data = new Float32Array(size);
+        var paddedData = new Float32Array(size);
         // Todo: keep track of the height data and find min/max
         var minHeightValue = Number.MAX_VALUE;
         var maxHeightValue = Number.MIN_VALUE;
@@ -61,17 +65,20 @@ var PerlinHeightMap = /** @class */ (function () {
                 // The offset is measured in grid cells (not in noise space), so it is applied
                 // before dividing by the resolution. This way all octaves are shifted consistently
                 // and adjacent height maps (offset by `segments - 1`) share identical edge values.
-                var x = (i % widthSegments) + offset.x;
-                var y = ~~(i / widthSegments) + offset.y;
+                var gridX = (i % paddedWidth) - padding;
+                var gridY = ~~(i / paddedWidth) - padding;
+                var x = gridX + offset.x;
+                var y = gridY + offset.y;
                 // Map pValue from [-1...1] to [0...1] ?
                 // const pValue = (1.0 + getHeight(x / resolution, y / resolution, z)) / 2.0;
                 var pValue = getHeight(x / resolution, y / resolution, z);
                 minPValue = Math.min(minPValue, pValue);
                 maxPValue = Math.max(maxPValue, pValue);
-                this.data[i] += Math.abs(pValue * resolution * depthFactor);
-                if (j + 1 === iterations) {
-                    minHeightValue = Math.min(minHeightValue, this.data[i]);
-                    maxHeightValue = Math.max(maxHeightValue, this.data[i]);
+                paddedData[i] += Math.abs(pValue * resolution * depthFactor);
+                var isInside = gridX >= 0 && gridX < widthSegments && gridY >= 0 && gridY < depthSegments;
+                if (j + 1 === iterations && isInside) {
+                    minHeightValue = Math.min(minHeightValue, paddedData[i]);
+                    maxHeightValue = Math.max(maxHeightValue, paddedData[i]);
                 }
             }
             computationalMax += Math.abs(maxPValueAbs * resolution * depthFactor);
@@ -87,6 +94,19 @@ var PerlinHeightMap = /** @class */ (function () {
         //   resolution *= qualityFactor;
         // }
         console.log("minHeightValue", minHeightValue, "maxHeightvalue", maxHeightValue, "minPValueAbs", minPValueAbs, "maxPValueAbs", maxPValueAbs, "minPValue", minPValue, "maxPValue", maxPValue, "computationalMin", computationalMin, "computationalMax", computationalMax);
+        // Extract the inner (unpadded) values.
+        this.padding = padding;
+        this.paddedData = paddedData;
+        if (padding === 0) {
+            this.data = paddedData;
+        }
+        else {
+            this.data = new Float32Array(widthSegments * depthSegments);
+            for (var row = 0; row < depthSegments; row++) {
+                var start = (row + padding) * paddedWidth + padding;
+                this.data.set(paddedData.subarray(start, start + widthSegments), row * widthSegments);
+            }
+        }
         this.minHeightValue = minHeightValue;
         this.maxHeightValue = maxHeightValue;
         this.computationalMax = computationalMax;

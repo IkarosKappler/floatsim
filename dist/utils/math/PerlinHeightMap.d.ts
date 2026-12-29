@@ -10,6 +10,8 @@ export declare class PerlinHeightMap implements IHeightMap {
     readonly computationalMin: number;
     readonly computationalMax: number;
     readonly data: Float32Array;
+    readonly padding: number;
+    readonly paddedData: Float32Array;
     /**
      * Create the raw perlin terrain data.
      *
@@ -24,6 +26,7 @@ export declare class PerlinHeightMap implements IHeightMap {
         iterations?: number;
         quality?: number;
         offset?: Tuple<number>;
+        padding?: number;
     });
     /**
      * Convert a position on the heightmap's x-y-grid to an offset inside the

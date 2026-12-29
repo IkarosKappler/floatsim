@@ -27,10 +27,7 @@ exports.PerlinTexture = void 0;
 var THREE = __importStar(require("three"));
 var PerlinTexture = /** @class */ (function () {
     function PerlinTexture(heightMap, worldSize) {
-        // const textureData = PerlinTexture.generateTexture(heightMap.data, heightMap.widthSegments, heightMap.depthSegments);
-        // const textureData = PerlinTexture.generateTexture(heightMap.data, worldSize.width, worldSize.depth);
-        var textureData = PerlinTexture.generateTexture(heightMap.data, heightMap.widthSegments, heightMap.depthSegments, heightMap.minHeightValue, heightMap.maxHeightValue - heightMap.minHeightValue //  worldSize.height
-        );
+        var textureData = PerlinTexture.generateTexture(heightMap);
         this.imageCanvas = textureData.imageCanvas;
         this.imageData = textureData.imageData;
         this.imageDataArray = textureData.imageDataArray;
@@ -39,41 +36,34 @@ var PerlinTexture = /** @class */ (function () {
         texture.wrapT = THREE.ClampToEdgeWrapping;
         this.material = new THREE.MeshBasicMaterial({ map: texture });
     }
-    PerlinTexture.generateTexture = function (data, width, height, minHeightValue, worldHeight) {
-        var context;
-        var imageData;
-        var imageDataArray;
-        // let shade: number;
-        // const vector3: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
-        // const sun = new THREE.Vector3(1, 1, 1);
-        // sun.normalize();
+    /**
+     * Generate the terrain texture (4x the height map resolution).
+     *
+     * Orientation: the texture is used as a (non flipped) DataTexture on a PlaneGeometry that
+     * was rotated into the x-z plane. There, texture column c maps to grid x = c and texture
+     * row r maps to grid z = (depthSegments - 1 - r). The pixels are written in exactly this
+     * orientation, so the texture lines up with the geometry and with adjacent tiles.
+     */
+    PerlinTexture.generateTexture = function (heightMap) {
+        var width = heightMap.widthSegments;
+        var depth = heightMap.depthSegments;
         var canvas = document.createElement("canvas");
         canvas.width = width;
-        canvas.height = height;
-        context = canvas.getContext("2d");
-        context.fillStyle = "#000";
-        context.fillRect(0, 0, width, height);
-        imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-        // !!! TODO Check
-        imageDataArray = imageData.data; //  as any as Array<number>;
+        canvas.height = depth;
+        var context = canvas.getContext("2d");
+        var imageData = context.createImageData(width, depth);
+        var imageDataArray = imageData.data;
         // Generate first level pixel data from terrain data
-        PerlinTexture.generateTexturePixelColor(data, imageDataArray, width);
-        // PerlinTexture.lerpColorByDepth(data, imageDataArray, width, height, minHeightValue, worldHeight);
+        PerlinTexture.generateTexturePixelColor(heightMap, imageDataArray);
         context.putImageData(imageData, 0, 0);
         // Scaled 4x
+        var scale = 4;
         var canvasScaled = document.createElement("canvas");
-        canvasScaled.width = width * 4;
-        canvasScaled.height = height * 4;
+        canvasScaled.width = width * scale;
+        canvasScaled.height = depth * scale;
         context = canvasScaled.getContext("2d");
-        context.scale(4, 4);
-        var cw = canvas.width;
-        var ch = canvas.height;
-        // Rotate and flip the texture so it fits with the terrain
-        context.translate(cw, ch / cw);
-        context.rotate(-Math.PI / 2);
-        context.scale(-1, -1);
-        context.drawImage(canvas, 0 * cw, 0 * ch); //0, 0);
-        // context.drawImage(canvas, -canvas.width, 0 * canvas.height);
+        context.imageSmoothingEnabled = true;
+        context.drawImage(canvas, 0, 0, canvasScaled.width, canvasScaled.height);
         imageData = context.getImageData(0, 0, canvasScaled.width, canvasScaled.height);
         imageDataArray = imageData.data;
         // Add a little bit of pixel noise
@@ -81,31 +71,50 @@ var PerlinTexture = /** @class */ (function () {
         context.putImageData(imageData, 0, 0);
         return { imageData: imageData, imageDataArray: imageDataArray, imageCanvas: canvasScaled };
     };
-    PerlinTexture.generateTexturePixelColor = function (data, imageDataArray, width) {
+    /**
+     * Create a sampler for height values at grid positions, also slightly outside the map.
+     * Uses the height map's padded data (computed from the same noise field, so the values
+     * match the adjacent tiles) if available. Otherwise the positions are clamped to the map.
+     */
+    PerlinTexture.makeHeightSampler = function (heightMap) {
+        var _a, _b;
+        var width = heightMap.widthSegments;
+        var depth = heightMap.depthSegments;
+        var padding = heightMap.paddedData ? (_a = heightMap.padding) !== null && _a !== void 0 ? _a : 0 : 0;
+        var paddedWidth = width + 2 * padding;
+        var source = (_b = heightMap.paddedData) !== null && _b !== void 0 ? _b : heightMap.data;
+        return function (x, z) {
+            var px = Math.max(-padding, Math.min(width - 1 + padding, x)) + padding;
+            var pz = Math.max(-padding, Math.min(depth - 1 + padding, z)) + padding;
+            return source[pz * paddedWidth + px];
+        };
+    };
+    PerlinTexture.generateTexturePixelColor = function (heightMap, imageDataArray) {
+        var width = heightMap.widthSegments;
+        var depth = heightMap.depthSegments;
+        var heightAt = PerlinTexture.makeHeightSampler(heightMap);
         var sun = new THREE.Vector3(1, 1, 1);
         sun.normalize();
         var vector3 = new THREE.Vector3(0, 0, 0);
         var shade;
         var baseColor = [96, 32, 0];
         // const baseColor = [82, 82, 132];
-        for (var i = 0, j = 0, l = imageDataArray.length; i < l; i += 4, j++) {
-            vector3.x = data[j - 2] - data[j + 2];
-            vector3.y = 2;
-            vector3.z = data[j - width * 2] - data[j + width * 2];
-            vector3.normalize();
-            shade = vector3.dot(sun);
-            // imageDataArray[i] = (96 + shade * 128) * (0.5 + data[j] * 0.007);
-            // imageDataArray[i + 1] = (32 + shade * 96) * (0.5 + data[j] * 0.007);
-            // imageDataArray[i + 2] = shade * 96 * (0.5 + data[j] * 0.007);
-            // imageDataArray[i + 3] = 255;
-            // imageDataArray[i] = (96 + shade * baseColor[0]) * (0.5 + data[j] * 0.007);
-            // imageDataArray[i + 1] = (32 + shade * baseColor[1]) * (0.5 + data[j] * 0.007);
-            // imageDataArray[i + 2] = shade * baseColor[2] * (0.5 + data[j] * 0.007);
-            // imageDataArray[i + 3] = 255;
-            imageDataArray[i] = (baseColor[0] + shade * 64) * (0.5 + data[j] * 0.007);
-            imageDataArray[i + 1] = (baseColor[1] + shade * 96) * (0.5 + data[j] * 0.007);
-            imageDataArray[i + 2] = (baseColor[2] + shade * 124) * (0.5 + data[j] * 0.007);
-            imageDataArray[i + 3] = 255;
+        for (var row = 0; row < depth; row++) {
+            // Texture row -> grid z (see orientation note in generateTexture)
+            var z = depth - 1 - row;
+            for (var x = 0; x < width; x++) {
+                var i = (row * width + x) * 4;
+                var h = heightAt(x, z);
+                vector3.x = heightAt(x - 2, z) - heightAt(x + 2, z);
+                vector3.y = 2;
+                vector3.z = heightAt(x, z - 2) - heightAt(x, z + 2);
+                vector3.normalize();
+                shade = vector3.dot(sun);
+                imageDataArray[i] = (baseColor[0] + shade * 64) * (0.5 + h * 0.007);
+                imageDataArray[i + 1] = (baseColor[1] + shade * 96) * (0.5 + h * 0.007);
+                imageDataArray[i + 2] = (baseColor[2] + shade * 124) * (0.5 + h * 0.007);
+                imageDataArray[i + 3] = 255;
+            }
         }
     };
     // private static lerpColorByDepth(

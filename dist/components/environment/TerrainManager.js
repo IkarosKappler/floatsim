@@ -90,7 +90,9 @@ var TerrainManager = /** @class */ (function () {
         }
         var _a = this.options, segments = _a.segments, tileSize = _a.tileSize, meshY = _a.meshY, perlinOptions = _a.perlinOptions;
         // Neighbouring tiles share their edge vertices: shift by (segments - 1) grid cells.
-        var heightMap = new PerlinHeightMap_1.PerlinHeightMap(segments, segments, __assign(__assign({}, perlinOptions), { offset: { x: i * (segments - 1), y: j * (segments - 1) } }));
+        var heightMap = new PerlinHeightMap_1.PerlinHeightMap(segments, segments, __assign(__assign({}, perlinOptions), { offset: { x: i * (segments - 1), y: j * (segments - 1) }, 
+            // The texture shading needs heights 2 cells beyond the tile border to be seamless.
+            padding: 2 }));
         var center = new THREE.Vector3(i * tileSize.width, 0, j * tileSize.depth);
         var bounds = new THREE.Box3(new THREE.Vector3(center.x - tileSize.width / 2, center.y - tileSize.height / 2, center.z - tileSize.depth / 2), new THREE.Vector3(center.x + tileSize.width / 2, center.y + tileSize.height / 2, center.z + tileSize.depth / 2));
         var texture = new PerlinTexture_1.PerlinTexture(heightMap, tileSize);

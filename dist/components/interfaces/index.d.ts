@@ -115,6 +115,13 @@ export interface IHeightMap {
     readonly computationalMin: number;
     readonly computationalMax: number;
     data: Float32Array;
+    /** Optional margin (in grid cells) around `data` that was computed from the same noise field. */
+    readonly padding?: number;
+    /**
+     * Optional height values including the margin: (widthSegments + 2*padding) x (depthSegments + 2*padding).
+     * Used to calculate seamless normals/shading at the borders of adjacent terrain tiles.
+     */
+    readonly paddedData?: Float32Array;
     /**
      * Convert a position on the heightmap's x-y-grid to an offset inside the
      * underlying data array.
