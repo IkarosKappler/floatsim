@@ -6,6 +6,8 @@
  *  - GameLoop          one clock read and one time step per frame for all systems
  *  - GameWorld         scene, lights, endless terrain, ground height lookups
  *  - HudDataProvider   creates and updates the HUD data
+ *  - submarine/        the player's boat: SubmarineBody (physics), SubmarineController
+ *                      (keyboard/mouse) and SubmarineCameraRig (camera follows the hull)
  *  - LevelLoader       models, nav buoys, nav points, geometer, chapter
  *
  * The public fields and methods are kept, so other components can keep using them.
@@ -13,11 +15,14 @@
  * @author   Ikaros Kappler
  * @date     2023-03-07
  * @modified 2026-12-29 Split into GameLoop, GameWorld, HudDataProvider and LevelLoader.
- * @version  2.0.0
+ * @modified 2026-12-30 Split the submarine controls into body, controller and camera rig.
+ * @version  2.1.0
  */
 
 import * as THREE from "three";
-import { SubmarineControls } from "./SubmarineControls";
+import { SubmarineBody } from "./submarine/SubmarineBody";
+import { SubmarineController } from "./submarine/SubmarineController";
+import { SubmarineCameraRig } from "./submarine/SubmarineCameraRig";
 import Stats from "three/examples/jsm/libs/stats.module.js";
 import { PerlinTerrain } from "./environment/PerlinTerrain";
 import { HudComponent } from "./hud/HudComponent";
@@ -50,7 +55,9 @@ export class SceneContainer implements ISceneContainer {
   readonly renderer: THREE.WebGLRenderer;
   readonly rendererSize: Size2Immutable;
   readonly stats: Stats;
-  readonly controls: SubmarineControls;
+  readonly submarine: SubmarineBody;
+  readonly controls: SubmarineController;
+  readonly cameraRig: SubmarineCameraRig;
   readonly cockpitScene: CockpitScene;
   readonly hud: HudComponent;
   readonly fogHandler: FogHandler;
@@ -107,10 +114,18 @@ export class SceneContainer implements ISceneContainer {
     this.scene.background = new THREE.Color(this.fogHandler.fogNormalColor);
     this.scene.fog = new THREE.FogExp2(this.fogHandler.fogNormalColor.getHex(), this.tweakParams.fogDensity);
 
-    // Initial camera position: look at the first nav buoy
+    // --- Submarine (thrust, drag, buoyancy, inclination), its input and the camera ---
+    // Initial position: heading towards the first nav buoy
     this.levelLoader = new LevelLoader(this, this.world);
-    this.camera.position.set(275, 75 + this.sceneData.initialDepth, 275);
-    this.camera.lookAt(this.levelLoader.targetPositionA);
+    this.submarine = new SubmarineBody({
+      minPitch: this.tweakParams.minShipUpAngle,
+      maxPitch: this.tweakParams.maxShipUpAngle
+    });
+    this.submarine.getGroundHeight = (x: number, z: number) => this.getGroundDepthAt(x, z);
+    this.submarine.setPose(new THREE.Vector3(275, 75 + this.sceneData.initialDepth, 275), this.levelLoader.targetPositionA);
+    this.controls = new SubmarineController(this.submarine, this.renderer.domElement);
+    this.cameraRig = new SubmarineCameraRig(this.camera, this.submarine.hull);
+    this.cameraRig.update();
     // To get the cockpit visible we also need to add the camera to the scene
     this.scene.add(this.camera);
 
@@ -123,17 +138,10 @@ export class SceneContainer implements ISceneContainer {
       new THREE.Color(params.getString("hudWarningColor", "#c88800"))
     );
 
-    // --- Submarine controls (thrust, drag, buoyancy, inclination) ---
-    this.controls = new SubmarineControls(this.camera, this.renderer.domElement, {
-      minPitch: this.tweakParams.minShipUpAngle,
-      maxPitch: this.tweakParams.maxShipUpAngle
-    });
-    this.controls.getGroundHeight = (x: number, z: number) => this.getGroundDepthAt(x, z);
-
     this.stats = Stats();
     document.body.appendChild(this.stats.dom);
 
-    this.hudDataProvider = new HudDataProvider(params, this.camera, this.controls, (x: number, z: number) =>
+    this.hudDataProvider = new HudDataProvider(params, this.submarine, (x: number, z: number) =>
       this.getGroundDepthAt(x, z)
     );
     this.hudData = this.hudDataProvider.hudData;
@@ -212,7 +220,8 @@ export class SceneContainer implements ISceneContainer {
     this.gameLoop
       .add("simulation", (frame: FrameInfo) => {
         this.fogHandler.updateFogColor();
-        this.controls.update(frame.deltaTime);
+        this.submarine.update(frame.deltaTime, this.controls.update(frame.deltaTime));
+        this.cameraRig.update();
         this.stats.update();
         updateables.forEach(updateable => updateable.update(frame.elapsedTime, frame.deltaTime));
         this.world.update(frame, this.camera.position);

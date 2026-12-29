@@ -1,15 +1,16 @@
 /**
- * A physics-inspired first person controller for a tiny submarine.
+ * The physical model of a tiny submarine: a simple rigid body moved by thrust,
+ * water drag, inertia and buoyancy.
  *
- * Instead of moving the camera directly (like FirstPersonControls or
- * OrbitControls do), the inputs only apply *forces* and *torques* to a
- * simple rigid body model. Water drag, inertia, buoyancy and a few spring
- * dampers then produce the actual motion. This makes the navigation feel
- * heavy, floaty and "organic".
+ * The body knows nothing about keyboards, mice or cameras. It is driven by a
+ * `SubmarineCommands` object each step (from the player's SubmarineController, or
+ * later from an AI controller for other submarines). Water drag, inertia, buoyancy
+ * and a few spring dampers then produce the actual motion. This makes the navigation
+ * feel heavy, floaty and "organic".
  *
- *  - Speed is set like a ship's telegraph: W/S step the set speed on a
- *    scale from 0 to 10 (negative values reverse). The throttle then
- *    regulates the motor to reach and hold that speed.
+ *  - Speed is set like a ship's telegraph: the set speed is a scale from 0 to 10
+ *    (negative values reverse). The throttle then regulates the motor to reach and
+ *    hold that speed.
  *  - Thrust has inertia: the motor spools up and down, the boat glides on.
  *  - Water drag is anisotropic: the hull glides easily forward but resists
  *    sideways/vertical motion, so after a turn the velocity slowly realigns
@@ -23,26 +24,21 @@
  *    overshoot slightly and settle.
  *  - The hull self-rights (pitch slowly returns to level when not steering).
  *
- * Default key bindings (physical key positions, layout independent):
- *    W / ArrowUp     increase the set speed (one step per press, repeats when held)
- *    S / ArrowDown   decrease the set speed (below 0 the boat reverses)
- *    A / ArrowLeft   turn left (yaw)
- *    D / ArrowRight  turn right (yaw)
- *    Q / E           strafe left / right (side thrusters)
- *    R / Space       flood less: rise (blow ballast)
- *    F / C           flood more: sink (fill ballast)
- *    T / G           pitch nose up / down
- *    Shift           boost
- *    Mouse drag      steer (yaw and pitch)
+ * Two poses are kept:
+ *  - `position`, `yaw`, `pitch`: the physical state (used for the simulation).
+ *  - `hull`: the visible pose, i.e. the physical pose plus the purely visual
+ *    banking, tilt, rocking and heave. Attach a mesh to it, or let a
+ *    SubmarineCameraRig follow it.
  *
- * @author  Ikaros Kappler
- * @date    2026-12-22
- * @version 1.0.0
+ * @author   Ikaros Kappler
+ * @date     2026-12-22
+ * @modified 2026-12-30 Split SubmarineControls into SubmarineBody, SubmarineController and SubmarineCameraRig.
+ * @version  2.0.0
  */
 
 import * as THREE from "three";
 
-export interface SubmarineControlsParams {
+export interface SubmarineParams {
   // Linear motion
   maxForwardAccel: number;
   maxReverseAccel: number;
@@ -53,7 +49,6 @@ export interface SubmarineControlsParams {
   unitsPerSpeedStep: number; // World units per second for one speed step
   maxSetSpeed: number;
   minSetSpeed: number; // Negative = reverse
-  speedStepRepeatDelay: number; // Seconds between steps while a key is held
   speedControlGain: number; // How aggressively the throttle corrects (1/s)
   // Drag (linear + quadratic) along the local axes
   forwardDragLinear: number;
@@ -76,7 +71,6 @@ export interface SubmarineControlsParams {
   pitchRestoring: number; // Self righting torque
   minPitch: number;
   maxPitch: number;
-  mouseSensitivity: number;
   // Visual inclination
   rollFromYawRate: number;
   rollFromStrafe: number;
@@ -90,6 +84,38 @@ export interface SubmarineControlsParams {
   surfaceLevel: number;
 }
 
+/**
+ * What a controller (player input or AI) asks the submarine to do in one step.
+ * The set speed is not part of it: it is a setting of the boat (see SubmarineBody.setSpeed).
+ */
+export interface SubmarineCommands {
+  /** Side thrusters [-1..1], positive = right. */
+  strafe: number;
+  /** Rudder [-1..1], positive = left. */
+  turn: number;
+  /** Diving planes [-1..1], positive = nose up. */
+  pitch: number;
+  /** Ballast [-1..1], positive = rise (blow ballast), negative = sink (flood). */
+  ballast: number;
+  /** Boost the motor (allows to exceed full power). */
+  boost: boolean;
+  /** One-off yaw rotation in radians (e.g. from a mouse drag), positive = left. */
+  yawImpulse: number;
+  /** One-off pitch rotation in radians (e.g. from a mouse drag), positive = nose up. */
+  pitchImpulse: number;
+}
+
+/** Commands that do nothing; the boat keeps drifting at its set speed. */
+export const makeIdleCommands = (): SubmarineCommands => ({
+  strafe: 0,
+  turn: 0,
+  pitch: 0,
+  ballast: 0,
+  boost: false,
+  yawImpulse: 0,
+  pitchImpulse: 0
+});
+
 /** Simple 1D spring-damper used for the visual inclination. */
 class Spring {
   value: number = 0;
@@ -101,39 +127,17 @@ class Spring {
   }
 }
 
-const KEYMAP: Record<string, string> = {
-  KeyW: "forward",
-  ArrowUp: "forward",
-  KeyS: "backward",
-  ArrowDown: "backward",
-  KeyA: "turnLeft",
-  ArrowLeft: "turnLeft",
-  KeyD: "turnRight",
-  ArrowRight: "turnRight",
-  KeyQ: "strafeLeft",
-  KeyE: "strafeRight",
-  KeyR: "rise",
-  Space: "rise",
-  KeyF: "sink",
-  KeyC: "sink",
-  KeyT: "pitchUp",
-  KeyG: "pitchDown",
-  ShiftLeft: "boost",
-  ShiftRight: "boost"
-};
-
-export class SubmarineControls {
-  readonly camera: THREE.Camera;
-  readonly domElement: HTMLElement;
-  readonly params: SubmarineControlsParams;
-
-  /** When disabled, all inputs are ignored but the boat keeps drifting. */
-  enabled: boolean = true;
+export class SubmarineBody {
+  readonly params: SubmarineParams;
 
   /** Optional: returns the ground height at (x,z) or -Infinity if unknown. */
   getGroundHeight: ((x: number, z: number) => number) | null = null;
 
-  // Body state
+  /** The visible pose (physical pose plus visual inclination and heave). */
+  readonly hull: THREE.Object3D = new THREE.Object3D();
+
+  // Physical state
+  readonly position: THREE.Vector3 = new THREE.Vector3();
   readonly velocity: THREE.Vector3 = new THREE.Vector3();
   yaw: number = 0;
   pitch: number = 0;
@@ -142,8 +146,6 @@ export class SubmarineControls {
   private thrust: number = 0; // [-1..1], smoothed
   /** The requested speed on the 0..10 scale (negative = reverse). */
   setSpeed: number = 0;
-  private speedKeyHeld: number = 0; // -1, 0 or 1
-  private speedRepeatTimer: number = 0;
   private strafe: number = 0; // [-1..1], smoothed
   /** Ballast state [-1..1]: positive means rising. */
   ballast: number = 0;
@@ -153,13 +155,6 @@ export class SubmarineControls {
   private tilt: Spring = new Spring();
   private lastForwardSpeed: number = 0;
   private time: number = 0;
-  private bobOffset: number = 0;
-
-  // Input state
-  private readonly actions: Record<string, boolean> = {};
-  private mouseDown: boolean = false;
-  private mouseDelta: THREE.Vector2 = new THREE.Vector2();
-  private lastMouse: THREE.Vector2 = new THREE.Vector2();
 
   // Temporaries
   private readonly _forward = new THREE.Vector3();
@@ -168,12 +163,9 @@ export class SubmarineControls {
   private readonly _accel = new THREE.Vector3();
   private readonly _euler = new THREE.Euler(0, 0, 0, "YXZ");
   private readonly _bodyQuat = new THREE.Quaternion();
+  private readonly _matrix = new THREE.Matrix4();
 
-  private readonly listeners: Array<[EventTarget, string, EventListener]> = [];
-
-  constructor(camera: THREE.Camera, domElement: HTMLElement, params?: Partial<SubmarineControlsParams>) {
-    this.camera = camera;
-    this.domElement = domElement;
+  constructor(params?: Partial<SubmarineParams>) {
     this.params = {
       maxForwardAccel: 12.0,
       maxReverseAccel: 5.0,
@@ -183,7 +175,6 @@ export class SubmarineControls {
       unitsPerSpeedStep: 2.5,
       maxSetSpeed: 10,
       minSetSpeed: -3,
-      speedStepRepeatDelay: 0.35,
       speedControlGain: 0.8,
       forwardDragLinear: 0.1,
       forwardDragQuadratic: 0.01,
@@ -203,7 +194,6 @@ export class SubmarineControls {
       pitchRestoring: 0.35,
       minPitch: -Math.PI * 0.25,
       maxPitch: Math.PI * 0.25,
-      mouseSensitivity: 0.004,
       rollFromYawRate: 0.6,
       rollFromStrafe: 0.2,
       tiltFromAccel: 0.006,
@@ -215,16 +205,23 @@ export class SubmarineControls {
       surfaceLevel: -1.0,
       ...(params || {})
     };
-
-    this.syncFromCamera();
-    this.installListeners();
   }
 
-  /** Take over the current camera orientation as the boat's heading. */
-  syncFromCamera() {
-    this._euler.setFromQuaternion(this.camera.quaternion, "YXZ");
+  /**
+   * Place the boat at `position`, heading towards `lookAt` (pitch is clamped to the allowed range).
+   * The motion state (velocity, rates) is reset.
+   */
+  setPose(position: THREE.Vector3, lookAt: THREE.Vector3) {
+    this.position.copy(position);
+    // Object3D.lookAt semantics for non-cameras point +Z at the target; build the matrix like a camera (-Z forward).
+    this._matrix.lookAt(position, lookAt, THREE.Object3D.DEFAULT_UP);
+    this._euler.setFromRotationMatrix(this._matrix, "YXZ");
     this.yaw = this._euler.y;
     this.pitch = THREE.MathUtils.clamp(this._euler.x, this.params.minPitch, this.params.maxPitch);
+    this.velocity.set(0, 0, 0);
+    this.yawRate = 0;
+    this.pitchRate = 0;
+    this.updateHull(0, 0, 0);
   }
 
   /** Current speed along the heading (units per second). */
@@ -242,92 +239,14 @@ export class SubmarineControls {
     this.setSpeed = THREE.MathUtils.clamp(Math.round(this.setSpeed + steps), this.params.minSetSpeed, this.params.maxSetSpeed);
   }
 
-  /** Stepping on press plus auto-repeat while a key is held. */
-  private updateSetSpeed(dt: number) {
-    const dir = this.axis("forward", "backward");
-    if (dir === 0) {
-      this.speedKeyHeld = 0;
-      return;
-    }
-    if (dir !== this.speedKeyHeld) {
-      // Fresh press (or direction change): step immediately
-      this.speedKeyHeld = dir;
-      this.speedRepeatTimer = this.params.speedStepRepeatDelay;
-      this.changeSetSpeed(dir);
-      return;
-    }
-    this.speedRepeatTimer -= dt;
-    if (this.speedRepeatTimer <= 0) {
-      this.speedRepeatTimer += this.params.speedStepRepeatDelay;
-      this.changeSetSpeed(dir);
-    }
-  }
-
-  private installListeners() {
-    const on = (target: EventTarget, type: string, fn: (e: any) => void) => {
-      target.addEventListener(type, fn as EventListener);
-      this.listeners.push([target, type, fn as EventListener]);
-    };
-
-    on(globalThis, "keydown", (e: KeyboardEvent) => {
-      if (this.isTypingTarget(e.target)) return;
-      const action = KEYMAP[e.code];
-      if (action) {
-        this.actions[action] = true;
-        // Avoid page scrolling with arrows/space
-        if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
-      }
-    });
-    on(globalThis, "keyup", (e: KeyboardEvent) => {
-      const action = KEYMAP[e.code];
-      if (action) this.actions[action] = false;
-    });
-    // Release all keys when the window looses focus (otherwise keys get stuck)
-    on(globalThis, "blur", () => {
-      for (const key in this.actions) this.actions[key] = false;
-      this.mouseDown = false;
-    });
-
-    on(this.domElement, "pointerdown", (e: PointerEvent) => {
-      if (e.button !== 0) return;
-      this.mouseDown = true;
-      this.lastMouse.set(e.clientX, e.clientY);
-    });
-    on(globalThis, "pointermove", (e: PointerEvent) => {
-      if (!this.mouseDown) return;
-      this.mouseDelta.x += e.clientX - this.lastMouse.x;
-      this.mouseDelta.y += e.clientY - this.lastMouse.y;
-      this.lastMouse.set(e.clientX, e.clientY);
-    });
-    on(globalThis, "pointerup", () => {
-      this.mouseDown = false;
-    });
-  }
-
-  private isTypingTarget(target: EventTarget | null): boolean {
-    const el = target as HTMLElement;
-    return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-  }
-
-  private axis(positive: string, negative: string): number {
-    if (!this.enabled) return 0;
-    return (this.actions[positive] ? 1 : 0) - (this.actions[negative] ? 1 : 0);
-  }
-
-  update(deltaTime: number) {
+  update(deltaTime: number, commands: SubmarineCommands) {
     // Avoid huge jumps after tab switches or breakpoints
     const dt = Math.min(Math.max(deltaTime, 0), 0.1);
     if (dt === 0) return;
     const p = this.params;
     this.time += dt;
 
-    // ---- Inputs ----
-    this.updateSetSpeed(dt);
-    const strafeInput = this.axis("strafeRight", "strafeLeft");
-    const turnInput = this.axis("turnLeft", "turnRight");
-    const pitchInput = this.axis("pitchUp", "pitchDown");
-    const ballastInput = this.axis("rise", "sink");
-    const boost = this.enabled && this.actions["boost"] ? p.boostFactor : 1.0;
+    const boost = commands.boost ? p.boostFactor : 1.0;
 
     // Speed regulator: feed-forward the drag at the target speed plus a
     // proportional correction, expressed as a throttle value.
@@ -341,11 +260,11 @@ export class SubmarineControls {
     // Motor spool-up/down: approach the requested throttle exponentially
     const spool = 1.0 - Math.exp(-p.thrustSpoolRate * dt);
     this.thrust += (thrustInput - this.thrust) * spool;
-    this.strafe += (strafeInput - this.strafe) * spool;
+    this.strafe += (commands.strafe - this.strafe) * spool;
 
     // Ballast tanks fill/empty gradually, then auto-trim towards neutral
-    if (ballastInput !== 0) {
-      this.ballast = THREE.MathUtils.clamp(this.ballast + ballastInput * p.ballastRate * dt, -1, 1);
+    if (commands.ballast !== 0) {
+      this.ballast = THREE.MathUtils.clamp(this.ballast + commands.ballast * p.ballastRate * dt, -1, 1);
     } else {
       this.ballast *= Math.exp(-p.ballastAutoTrimRate * dt);
     }
@@ -353,23 +272,16 @@ export class SubmarineControls {
     // ---- Rotation (yaw/pitch with inertia) ----
     const speedRatio = Math.min(1.0, Math.abs(this.lastForwardSpeed) / 25.0);
     const turnEffectiveness = p.minTurnEffectiveness + (1.0 - p.minTurnEffectiveness) * speedRatio;
-    let mouseYaw = 0;
-    let mousePitch = 0;
-    if (this.enabled) {
-      mouseYaw = -this.mouseDelta.x * p.mouseSensitivity;
-      mousePitch = -this.mouseDelta.y * p.mouseSensitivity;
-    }
-    this.mouseDelta.set(0, 0);
 
-    this.yawRate += (turnInput * p.maxYawAccel * turnEffectiveness - this.yawRate * p.yawDamping) * dt;
-    // Mouse acts as an impulse; after damping the total rotation equals the mouse delta
-    this.yawRate += mouseYaw * turnEffectiveness * p.yawDamping;
+    this.yawRate += (commands.turn * p.maxYawAccel * turnEffectiveness - this.yawRate * p.yawDamping) * dt;
+    // Impulses: after damping the total rotation equals the impulse
+    this.yawRate += commands.yawImpulse * turnEffectiveness * p.yawDamping;
     this.yaw += this.yawRate * dt;
 
     // Self righting: the center of buoyancy is above the center of mass
-    const restoring = pitchInput === 0 && mousePitch === 0 ? -this.pitch * p.pitchRestoring : 0;
-    this.pitchRate += (pitchInput * p.maxPitchAccel + restoring - this.pitchRate * p.pitchDamping) * dt;
-    this.pitchRate += mousePitch * p.pitchDamping;
+    const restoring = commands.pitch === 0 && commands.pitchImpulse === 0 ? -this.pitch * p.pitchRestoring : 0;
+    this.pitchRate += (commands.pitch * p.maxPitchAccel + restoring - this.pitchRate * p.pitchDamping) * dt;
+    this.pitchRate += commands.pitchImpulse * p.pitchDamping;
     this.pitch += this.pitchRate * dt;
     if (this.pitch < p.minPitch || this.pitch > p.maxPitch) {
       this.pitch = THREE.MathUtils.clamp(this.pitch, p.minPitch, p.maxPitch);
@@ -406,23 +318,9 @@ export class SubmarineControls {
     accel.addScaledVector(this._up, -(p.verticalDragLinear * vU + p.verticalDragQuadratic * vU * Math.abs(vU)));
 
     this.velocity.addScaledVector(accel, dt);
-    this.camera.position.addScaledVector(this.velocity, dt);
+    this.position.addScaledVector(this.velocity, dt);
 
-    // ---- Collision with ground and surface (soft) ----
-    if (this.getGroundHeight) {
-      const ground = this.getGroundHeight(this.camera.position.x, this.camera.position.z);
-      const minY = ground + p.groundClearance;
-      if (isFinite(minY) && this.camera.position.y < minY) {
-        this.camera.position.y += (minY - this.camera.position.y) * Math.min(1.0, 10.0 * dt);
-        if (this.velocity.y < 0) this.velocity.y *= -0.3; // Bump off the ground
-        this.velocity.x *= 1.0 - Math.min(1.0, 2.0 * dt); // Scraping friction
-        this.velocity.z *= 1.0 - Math.min(1.0, 2.0 * dt);
-      }
-    }
-    if (this.camera.position.y > p.surfaceLevel) {
-      this.camera.position.y = p.surfaceLevel;
-      if (this.velocity.y > 0) this.velocity.y = 0;
-    }
+    this.resolveCollisions(dt);
 
     // ---- Visual inclination ----
     const forwardAccel = (vF - this.lastForwardSpeed) / dt;
@@ -439,20 +337,38 @@ export class SubmarineControls {
     const wobble = p.idleWobble * (1.0 - 0.6 * speedRatio);
     const wobbleRoll = wobble * (Math.sin(t * 0.7) + 0.4 * Math.sin(t * 1.9 + 0.5));
     const wobblePitch = wobble * 0.6 * (Math.sin(t * 0.53 + 1.1) + 0.3 * Math.sin(t * 1.7));
+    // Tiny heave (visual only, not part of the physical position)
+    const heave = 0.08 * Math.sin(t * 1.1) * (1.0 - 0.5 * speedRatio);
 
-    // Tiny heave (visual only; removed again before the next physics step)
-    this.camera.position.y -= this.bobOffset;
-    this.bobOffset = 0.08 * Math.sin(t * 1.1) * (1.0 - 0.5 * speedRatio);
-    this.camera.position.y += this.bobOffset;
-
-    this._euler.set(this.pitch + this.tilt.value + wobblePitch, this.yaw, this.roll.value + wobbleRoll, "YXZ");
-    this.camera.quaternion.setFromEuler(this._euler);
+    this.updateHull(wobblePitch, wobbleRoll, heave);
   }
 
-  dispose() {
-    for (const [target, type, fn] of this.listeners) {
-      target.removeEventListener(type, fn);
+  /** Soft collision with the ground and the water surface. */
+  private resolveCollisions(dt: number) {
+    const p = this.params;
+    const position = this.position;
+    if (this.getGroundHeight) {
+      const ground = this.getGroundHeight(position.x, position.z);
+      const minY = ground + p.groundClearance;
+      if (isFinite(minY) && position.y < minY) {
+        position.y += (minY - position.y) * Math.min(1.0, 10.0 * dt);
+        if (this.velocity.y < 0) this.velocity.y *= -0.3; // Bump off the ground
+        this.velocity.x *= 1.0 - Math.min(1.0, 2.0 * dt); // Scraping friction
+        this.velocity.z *= 1.0 - Math.min(1.0, 2.0 * dt);
+      }
     }
-    this.listeners.length = 0;
+    if (position.y > p.surfaceLevel) {
+      position.y = p.surfaceLevel;
+      if (this.velocity.y > 0) this.velocity.y = 0;
+    }
+  }
+
+  /** Visible pose = physical pose + visual inclination (springs + rocking) + heave. */
+  private updateHull(wobblePitch: number, wobbleRoll: number, heave: number) {
+    this.hull.position.copy(this.position);
+    this.hull.position.y += heave;
+    this._euler.set(this.pitch + this.tilt.value + wobblePitch, this.yaw, this.roll.value + wobbleRoll, "YXZ");
+    this.hull.quaternion.setFromEuler(this._euler);
+    this.hull.updateMatrixWorld();
   }
 }

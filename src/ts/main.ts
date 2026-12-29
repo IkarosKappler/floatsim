@@ -41,9 +41,9 @@ globalThis.addEventListener("load", () => {
   const pane = new TweakPane.Pane({ title: "Params" });
   // Submarine speed (set speed via W/S, scale 0..10, negative = reverse)
   const speedFolder = pane.addFolder({ title: "Speed" });
-  speedFolder.addMonitor(sceneContainer.controls, "setSpeed", { label: "set speed", format: (v: number) => v.toFixed(0) });
-  speedFolder.addMonitor(sceneContainer.controls, "currentSpeed", { label: "speed", format: (v: number) => v.toFixed(1) });
-  speedFolder.addMonitor(sceneContainer.controls, "currentSpeed", { label: "speed graph", view: "graph", min: -3, max: 12 });
+  speedFolder.addMonitor(sceneContainer.submarine, "setSpeed", { label: "set speed", format: (v: number) => v.toFixed(0) });
+  speedFolder.addMonitor(sceneContainer.submarine, "currentSpeed", { label: "speed", format: (v: number) => v.toFixed(1) });
+  speedFolder.addMonitor(sceneContainer.submarine, "currentSpeed", { label: "speed graph", view: "graph", min: -3, max: 12 });
   speedFolder.expanded = false;
   const sonar = pane.addFolder({ title: "Sonar" });
   sonar.addInput(sceneContainer.tweakParams, "sonarX", {
