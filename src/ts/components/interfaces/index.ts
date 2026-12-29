@@ -13,10 +13,22 @@ export interface DirectionalRotation {
   rollAngle: number;
 }
 
+export interface SpeedInfo {
+  /** Current speed along the heading on the set speed scale (negative = reverse). */
+  current: number;
+  /** The requested (telegraph) speed. */
+  set: number;
+  /** Lower bound of the scale (negative = reverse). */
+  min: number;
+  /** Upper bound of the scale. */
+  max: number;
+}
+
 export interface HUDData {
   depth: number;
   groundDepth: number;
   shipRotation: DirectionalRotation; // Triple<number>;
+  speed: SpeedInfo;
   pressure: number;
   temperature: number;
   isThermometerDamaged: boolean;

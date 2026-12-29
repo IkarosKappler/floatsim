@@ -239,6 +239,12 @@ export class SceneContainer implements ISceneContainer {
       depth: this.camera.position.y,
       groundDepth: 0.0,
       shipRotation: { upAngle: 0.0, rollAngle: 0.0 },
+      speed: {
+        current: 0.0,
+        set: 0.0,
+        min: submarineControls.params.minSetSpeed,
+        max: submarineControls.params.maxSetSpeed
+      },
       pressure: 0.0,
       temperature: 0.0,
       isThermometerDamaged: false,
@@ -288,6 +294,8 @@ export class SceneContainer implements ISceneContainer {
         // Update HUD data
         this.hudData.shipRotation.upAngle = this.getShipVerticalInclination();
         this.hudData.shipRotation.rollAngle = this.getShipRollInclination();
+        this.hudData.speed.current = submarineControls.currentSpeed;
+        this.hudData.speed.set = submarineControls.setSpeed;
         this.hudData.depth = this.camera.position.y;
         this.hudData.groundDepth =
           this.getGroundDepthAt(this.camera.position.x, this.camera.position.z, terrain) - this.hudData.depth;

@@ -4,8 +4,32 @@
  * @date    2023-03-26
  * @version 1.0.0
  */
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || function (mod) {
+    if (mod && mod.__esModule) return mod;
+    var result = {};
+    if (mod != null) for (var k in mod) if (k !== "default" && Object.prototype.hasOwnProperty.call(mod, k)) __createBinding(result, mod, k);
+    __setModuleDefault(result, mod);
+    return result;
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.VariometerFragment = void 0;
+var THREE = __importStar(require("three"));
 var Helpers_1 = require("../../utils/Helpers");
 var VariometerFragment = /** @class */ (function () {
     function VariometerFragment(hudComponent) {
@@ -35,12 +59,15 @@ var VariometerFragment = /** @class */ (function () {
         // if (this.loopCounter++ < 20) {
         //   console.log("angle", angle * RAD2DEG, "anglePct", anglePct, "zeroOffsetV", zeroOffsetV);
         // }
-        this.hudComponent.hudBitmap.save();
         if (tweakParams.highlightHudFragments) {
             var colorStyleBg = (0, Helpers_1.getColorStyle)(this.hudComponent.primaryColor, 0.25);
             this.hudComponent.hudBitmap.fillStyle = colorStyleBg;
-            this.hudComponent.hudBitmap.fillRect(this.currentHudBounds.min.x, this.currentHudBounds.min.y, this.currentHudBounds.width, this.currentHudBounds.height);
+            this.hudComponent.hudBitmap.fillRect(this.outerHudBounds.min.x, this.outerHudBounds.min.y, this.outerHudBounds.width, this.outerHudBounds.height);
         }
+        // Left half: speed scale
+        this.drawSpeedScale(hudData, triangleSize, tweakParams.lineHeight);
+        // Right half: pitch scale
+        this.hudComponent.hudBitmap.save();
         // TODO: buffer color style string in class variable (is rarely changed)
         // Apply a clipping rect!
         this.hudComponent.hudBitmap.rect(this.currentHudBounds.min.x, this.currentHudBounds.min.y, this.currentHudBounds.width, this.currentHudBounds.height);
@@ -76,6 +103,92 @@ var VariometerFragment = /** @class */ (function () {
         this.hudComponent.hudBitmap.stroke();
         this.hudComponent.hudBitmap.closePath();
         this.hudComponent.hudBitmap.restore();
+    };
+    /**
+     * Draw a fixed vertical speed scale [min, 0, max] in the left half of the fragment.
+     * Max is at the top, min at the bottom. A bar is filled from 0 to the current speed,
+     * a triangle points at the current speed and a small bracket marks the set speed.
+     */
+    VariometerFragment.prototype.drawSpeedScale = function (hudData, triangleSize, lineHeight) {
+        var ctx = this.hudComponent.hudBitmap;
+        var bounds = this.speedHudBounds;
+        var _a = hudData.speed, min = _a.min, max = _a.max;
+        if (max <= min) {
+            return;
+        }
+        // Leave some vertical padding so the labels at min/max are not cut off.
+        var padV = Math.max(lineHeight, bounds.height * 0.05);
+        var top = bounds.min.y + padV;
+        var bottom = bounds.max.y - padV;
+        var valueToY = function (value) {
+            var v = THREE.MathUtils.clamp(value, min, max);
+            return bottom - ((v - min) / (max - min)) * (bottom - top);
+        };
+        // The scale line sits at the right side of the left half; ticks and labels go to the left.
+        var lineX = bounds.max.x - triangleSize.width - 6;
+        var zeroY = valueToY(0);
+        var primaryColor = (0, Helpers_1.getColorStyle)(this.hudComponent.primaryColor, 1.0);
+        var warningColor = (0, Helpers_1.getColorStyle)(this.hudComponent.warningColor, 1.0);
+        ctx.save();
+        ctx.lineWidth = 1;
+        // Vertical scale line
+        ctx.strokeStyle = primaryColor;
+        ctx.beginPath();
+        ctx.moveTo(lineX, valueToY(max));
+        ctx.lineTo(lineX, valueToY(min));
+        ctx.stroke();
+        // Ticks on every integer step; long ticks + labels at min, 0, max and every 5th step.
+        ctx.fillStyle = primaryColor;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (var v = Math.ceil(min); v <= Math.floor(max); v++) {
+            var y = valueToY(v);
+            var isMajor = v === 0 || v === Math.ceil(min) || v === Math.floor(max) || v % 5 === 0;
+            var tickLength = isMajor ? 12 : 6;
+            ctx.strokeStyle = v < 0 ? warningColor : primaryColor;
+            ctx.beginPath();
+            ctx.moveTo(lineX, y);
+            ctx.lineTo(lineX - tickLength, y);
+            ctx.stroke();
+            if (isMajor) {
+                ctx.fillStyle = v < 0 ? warningColor : primaryColor;
+                ctx.fillText("".concat(v), lineX - tickLength - 3, y);
+            }
+        }
+        // Emphasize the zero line
+        ctx.strokeStyle = "rgb(255,255,255)";
+        ctx.beginPath();
+        ctx.moveTo(lineX - 14, zeroY);
+        ctx.lineTo(lineX + 4, zeroY);
+        ctx.stroke();
+        // Bar from 0 to the current speed (right of the scale line)
+        var currentY = valueToY(hudData.speed.current);
+        var barWidth = 4;
+        ctx.fillStyle = (0, Helpers_1.getColorStyle)(hudData.speed.current < 0 ? this.hudComponent.warningColor : this.hudComponent.primaryColor, 0.5);
+        ctx.fillRect(lineX + 1, Math.min(zeroY, currentY), barWidth, Math.abs(zeroY - currentY));
+        // Set speed marker: a small bracket on the right of the bar
+        var setY = valueToY(hudData.speed.set);
+        ctx.strokeStyle = hudData.speed.set < 0 ? warningColor : primaryColor;
+        ctx.beginPath();
+        ctx.moveTo(lineX + 1, setY);
+        ctx.lineTo(lineX + barWidth + 4, setY);
+        ctx.lineTo(lineX + barWidth + 4, setY - 3);
+        ctx.moveTo(lineX + barWidth + 4, setY);
+        ctx.lineTo(lineX + barWidth + 4, setY + 3);
+        ctx.stroke();
+        // Current speed pointer: a triangle pointing left at the scale line
+        ctx.fillStyle = hudData.speed.current < 0 ? warningColor : primaryColor;
+        ctx.beginPath();
+        ctx.moveTo(lineX + 1, currentY);
+        ctx.lineTo(lineX + 1 + triangleSize.width, currentY - triangleSize.height / 2);
+        ctx.lineTo(lineX + 1 + triangleSize.width, currentY + triangleSize.height / 2);
+        ctx.closePath();
+        ctx.fill();
+        // Numeric readout of the current speed below the scale
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.fillText(hudData.speed.current.toFixed(1), lineX, bounds.max.y - padV + 4);
+        ctx.restore();
     };
     VariometerFragment.prototype.drawRulerSteps = function (mainStepPixels, stepValue, zeroOffsetV, triangleSize, lineHeight) {
         // var mainStep = this.currentHudBounds.height / 8.0;
@@ -160,14 +273,15 @@ var VariometerFragment = /** @class */ (function () {
         // need to be re-calculated as well.
         // Use one third of the total viewport height for this HUD fragment.
         var hudHeight = viewportHeight / 3.0;
-        var hudWidth = hudHeight / 4.0;
-        this.currentHudBounds = new Helpers_1.Bounds2Immutable({
-            // Place at least 30 pixel from right border
-            x: Math.min(viewportWidth - hudWidth - 30, viewportWidth - hudWidth - viewportWidth / 100),
-            y: (viewportHeight - hudHeight) / 2.0,
-            width: hudWidth,
-            height: hudHeight
-        });
+        // Width of one half (speed scale on the left, pitch scale on the right)
+        var halfWidth = hudHeight / 4.0;
+        // Place at least 30 pixel from right border (the right edge stays where it was;
+        // the fragment grows to the left).
+        var pitchX = Math.min(viewportWidth - halfWidth - 30, viewportWidth - halfWidth - viewportWidth / 100);
+        var y = (viewportHeight - hudHeight) / 2.0;
+        this.currentHudBounds = new Helpers_1.Bounds2Immutable({ x: pitchX, y: y, width: halfWidth, height: hudHeight });
+        this.speedHudBounds = new Helpers_1.Bounds2Immutable({ x: pitchX - halfWidth, y: y, width: halfWidth, height: hudHeight });
+        this.outerHudBounds = new Helpers_1.Bounds2Immutable({ x: pitchX - halfWidth, y: y, width: 2 * halfWidth, height: hudHeight });
     };
     return VariometerFragment;
 }());

@@ -187,6 +187,12 @@ var SceneContainer = /** @class */ (function () {
             depth: this.camera.position.y,
             groundDepth: 0.0,
             shipRotation: { upAngle: 0.0, rollAngle: 0.0 },
+            speed: {
+                current: 0.0,
+                set: 0.0,
+                min: submarineControls.params.minSetSpeed,
+                max: submarineControls.params.maxSetSpeed
+            },
             pressure: 0.0,
             temperature: 0.0,
             isThermometerDamaged: false,
@@ -227,6 +233,8 @@ var SceneContainer = /** @class */ (function () {
                 // Update HUD data
                 _this.hudData.shipRotation.upAngle = _this.getShipVerticalInclination();
                 _this.hudData.shipRotation.rollAngle = _this.getShipRollInclination();
+                _this.hudData.speed.current = submarineControls.currentSpeed;
+                _this.hudData.speed.set = submarineControls.setSpeed;
                 _this.hudData.depth = _this.camera.position.y;
                 _this.hudData.groundDepth =
                     _this.getGroundDepthAt(_this.camera.position.x, _this.camera.position.z, terrain) - _this.hudData.depth;

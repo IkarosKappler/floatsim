@@ -13,6 +13,11 @@ import { IDimension2Immutable, HUDData, ISceneContainer, RenderableComponent, Tw
 export class VariometerFragment implements RenderableComponent {
   private hudComponent: HudComponent;
   private loopCounter: number = 0;
+  /** The full bounds of this fragment (speed scale + pitch scale). */
+  private outerHudBounds: Bounds2Immutable;
+  /** The left half: speed scale. */
+  private speedHudBounds: Bounds2Immutable;
+  /** The right half: pitch (variometer) scale. */
   private currentHudBounds: Bounds2Immutable;
 
   constructor(hudComponent: HudComponent) {
@@ -49,18 +54,22 @@ export class VariometerFragment implements RenderableComponent {
     //   console.log("angle", angle * RAD2DEG, "anglePct", anglePct, "zeroOffsetV", zeroOffsetV);
     // }
 
-    this.hudComponent.hudBitmap.save();
-
     if (tweakParams.highlightHudFragments) {
       const colorStyleBg = getColorStyle(this.hudComponent.primaryColor, 0.25);
       this.hudComponent.hudBitmap.fillStyle = colorStyleBg;
       this.hudComponent.hudBitmap.fillRect(
-        this.currentHudBounds.min.x,
-        this.currentHudBounds.min.y,
-        this.currentHudBounds.width,
-        this.currentHudBounds.height
+        this.outerHudBounds.min.x,
+        this.outerHudBounds.min.y,
+        this.outerHudBounds.width,
+        this.outerHudBounds.height
       );
     }
+
+    // Left half: speed scale
+    this.drawSpeedScale(hudData, triangleSize, tweakParams.lineHeight);
+
+    // Right half: pitch scale
+    this.hudComponent.hudBitmap.save();
 
     // TODO: buffer color style string in class variable (is rarely changed)
 
@@ -106,6 +115,103 @@ export class VariometerFragment implements RenderableComponent {
     this.hudComponent.hudBitmap.closePath();
 
     this.hudComponent.hudBitmap.restore();
+  }
+
+  /**
+   * Draw a fixed vertical speed scale [min, 0, max] in the left half of the fragment.
+   * Max is at the top, min at the bottom. A bar is filled from 0 to the current speed,
+   * a triangle points at the current speed and a small bracket marks the set speed.
+   */
+  private drawSpeedScale(hudData: HUDData, triangleSize: IDimension2Immutable, lineHeight: number) {
+    const ctx = this.hudComponent.hudBitmap;
+    const bounds = this.speedHudBounds;
+    const { min, max } = hudData.speed;
+    if (max <= min) {
+      return;
+    }
+    // Leave some vertical padding so the labels at min/max are not cut off.
+    const padV = Math.max(lineHeight, bounds.height * 0.05);
+    const top = bounds.min.y + padV;
+    const bottom = bounds.max.y - padV;
+    const valueToY = (value: number): number => {
+      const v = THREE.MathUtils.clamp(value, min, max);
+      return bottom - ((v - min) / (max - min)) * (bottom - top);
+    };
+
+    // The scale line sits at the right side of the left half; ticks and labels go to the left.
+    const lineX = bounds.max.x - triangleSize.width - 6;
+    const zeroY = valueToY(0);
+    const primaryColor = getColorStyle(this.hudComponent.primaryColor, 1.0);
+    const warningColor = getColorStyle(this.hudComponent.warningColor, 1.0);
+
+    ctx.save();
+    ctx.lineWidth = 1;
+
+    // Vertical scale line
+    ctx.strokeStyle = primaryColor;
+    ctx.beginPath();
+    ctx.moveTo(lineX, valueToY(max));
+    ctx.lineTo(lineX, valueToY(min));
+    ctx.stroke();
+
+    // Ticks on every integer step; long ticks + labels at min, 0, max and every 5th step.
+    ctx.fillStyle = primaryColor;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let v = Math.ceil(min); v <= Math.floor(max); v++) {
+      const y = valueToY(v);
+      const isMajor = v === 0 || v === Math.ceil(min) || v === Math.floor(max) || v % 5 === 0;
+      const tickLength = isMajor ? 12 : 6;
+      ctx.strokeStyle = v < 0 ? warningColor : primaryColor;
+      ctx.beginPath();
+      ctx.moveTo(lineX, y);
+      ctx.lineTo(lineX - tickLength, y);
+      ctx.stroke();
+      if (isMajor) {
+        ctx.fillStyle = v < 0 ? warningColor : primaryColor;
+        ctx.fillText(`${v}`, lineX - tickLength - 3, y);
+      }
+    }
+
+    // Emphasize the zero line
+    ctx.strokeStyle = "rgb(255,255,255)";
+    ctx.beginPath();
+    ctx.moveTo(lineX - 14, zeroY);
+    ctx.lineTo(lineX + 4, zeroY);
+    ctx.stroke();
+
+    // Bar from 0 to the current speed (right of the scale line)
+    const currentY = valueToY(hudData.speed.current);
+    const barWidth = 4;
+    ctx.fillStyle = getColorStyle(hudData.speed.current < 0 ? this.hudComponent.warningColor : this.hudComponent.primaryColor, 0.5);
+    ctx.fillRect(lineX + 1, Math.min(zeroY, currentY), barWidth, Math.abs(zeroY - currentY));
+
+    // Set speed marker: a small bracket on the right of the bar
+    const setY = valueToY(hudData.speed.set);
+    ctx.strokeStyle = hudData.speed.set < 0 ? warningColor : primaryColor;
+    ctx.beginPath();
+    ctx.moveTo(lineX + 1, setY);
+    ctx.lineTo(lineX + barWidth + 4, setY);
+    ctx.lineTo(lineX + barWidth + 4, setY - 3);
+    ctx.moveTo(lineX + barWidth + 4, setY);
+    ctx.lineTo(lineX + barWidth + 4, setY + 3);
+    ctx.stroke();
+
+    // Current speed pointer: a triangle pointing left at the scale line
+    ctx.fillStyle = hudData.speed.current < 0 ? warningColor : primaryColor;
+    ctx.beginPath();
+    ctx.moveTo(lineX + 1, currentY);
+    ctx.lineTo(lineX + 1 + triangleSize.width, currentY - triangleSize.height / 2);
+    ctx.lineTo(lineX + 1 + triangleSize.width, currentY + triangleSize.height / 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Numeric readout of the current speed below the scale
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    ctx.fillText(hudData.speed.current.toFixed(1), lineX, bounds.max.y - padV + 4);
+
+    ctx.restore();
   }
 
   private drawRulerSteps(
@@ -281,14 +387,15 @@ export class VariometerFragment implements RenderableComponent {
 
     // Use one third of the total viewport height for this HUD fragment.
     const hudHeight = viewportHeight / 3.0;
-    const hudWidth = hudHeight / 4.0;
+    // Width of one half (speed scale on the left, pitch scale on the right)
+    const halfWidth = hudHeight / 4.0;
+    // Place at least 30 pixel from right border (the right edge stays where it was;
+    // the fragment grows to the left).
+    const pitchX = Math.min(viewportWidth - halfWidth - 30, viewportWidth - halfWidth - viewportWidth / 100);
+    const y = (viewportHeight - hudHeight) / 2.0;
 
-    this.currentHudBounds = new Bounds2Immutable({
-      // Place at least 30 pixel from right border
-      x: Math.min(viewportWidth - hudWidth - 30, viewportWidth - hudWidth - viewportWidth / 100),
-      y: (viewportHeight - hudHeight) / 2.0,
-      width: hudWidth,
-      height: hudHeight
-    });
+    this.currentHudBounds = new Bounds2Immutable({ x: pitchX, y: y, width: halfWidth, height: hudHeight });
+    this.speedHudBounds = new Bounds2Immutable({ x: pitchX - halfWidth, y: y, width: halfWidth, height: hudHeight });
+    this.outerHudBounds = new Bounds2Immutable({ x: pitchX - halfWidth, y: y, width: 2 * halfWidth, height: hudHeight });
   }
 }
