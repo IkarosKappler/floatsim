@@ -19,6 +19,7 @@ import { ColladaFileHandler } from "../io/ColladaFileHandler";
 import { FbxFileHandler } from "../io/FbxFileHandler";
 import { MediaStorage } from "../io/MediaStorage";
 import { Chapter00 } from "./chapters/Chatper00";
+import { NpcSubmarine } from "../components/submarine/NpcSubmarine";
 
 interface ModelPlacement {
   navpointId: string;
@@ -194,6 +195,40 @@ export class LevelLoader {
   }
 
   /** Load the nav buoy mesh (cached) and add one copy at the given position. */
+  /**
+   * Create the computer controlled submarines. Their nav point markers are added, too.
+   *
+   * One boat patrols a loop between the player's start and Nav A, 20 units above the ground.
+   */
+  createNpcSubmarines(playerStart: THREE.Vector3): Array<NpcSubmarine> {
+    const center = playerStart.clone().lerp(this.targetPositionA, 0.5);
+    const radius = 70.0;
+    const waypoints: Array<THREE.Vector3> = [];
+    for (let k = 0; k < 6; k++) {
+      const angle = (k / 6) * Math.PI * 2;
+      const x = center.x + Math.cos(angle) * radius;
+      const z = center.z + Math.sin(angle) * radius;
+      waypoints.push(new THREE.Vector3(x, this.groundAt(x, z) + 20.0, z));
+    }
+    const start = waypoints[waypoints.length - 1].clone();
+    const npc = new NpcSubmarine(this.world.scene, {
+      position: start,
+      waypoints,
+      getGroundHeight: (x: number, z: number) => this.world.getGroundDepthAt(x, z)
+    });
+    this.sceneContainer.addNavpoint({
+      id: "npc-submarine-1",
+      position: npc.body.position,
+      label: "Submarine",
+      detectionDistance: 0.0,
+      isDisabled: false,
+      type: "default",
+      userData: { isCurrentlyInRange: false },
+      object3D: npc.body.hull
+    });
+    return [npc];
+  }
+
   addBuoyAt(targetPosition: THREE.Vector3): Promise<THREE.Object3D> {
     return this.addBuoysAt([targetPosition]).then(buoys => buoys[0]);
   }

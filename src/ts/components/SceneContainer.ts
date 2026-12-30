@@ -51,6 +51,7 @@ import { GameWorld } from "./GameWorld";
 import { HudDataProvider } from "./hud/HudDataProvider";
 import { LevelLoader } from "../gamelogic/LevelLoader";
 import { PhysicsWorld } from "./physics/PhysicsWorld";
+import { NpcSubmarine } from "./submarine/NpcSubmarine";
 
 export class SceneContainer implements ISceneContainer {
   readonly scene: THREE.Scene;
@@ -60,6 +61,8 @@ export class SceneContainer implements ISceneContainer {
   readonly submarine: SubmarineBody;
   readonly controls: SubmarineController;
   readonly cameraRig: SubmarineCameraRig;
+  /** Computer controlled submarines. */
+  readonly npcSubmarines: Array<NpcSubmarine>;
   readonly cockpitScene: CockpitScene;
   readonly hud: HudComponent;
   readonly fogHandler: FogHandler;
@@ -160,6 +163,7 @@ export class SceneContainer implements ISceneContainer {
     // --- Game logic and level content ---
     this.gameLogicManager = new GameLogicManager(this);
     this.messageBox = new MessageBox();
+    this.npcSubmarines = this.levelLoader.createNpcSubmarines(this.submarine.position);
     this.levelLoader.load(params).catch((error: any) => {
       console.error("[SceneContainer] Failed to load the level content.", error);
     });
@@ -225,6 +229,7 @@ export class SceneContainer implements ISceneContainer {
         this.fogHandler.updateFogColor();
         this.submarine.update(frame.deltaTime, this.controls.update(frame.deltaTime));
         this.cameraRig.update();
+        this.npcSubmarines.forEach(npc => npc.update(frame.deltaTime));
         this.stats.update();
         updateables.forEach(updateable => updateable.update(frame.elapsedTime, frame.deltaTime));
         this.world.update(frame, this.submarine.position);
@@ -345,6 +350,7 @@ export class SceneContainer implements ISceneContainer {
     return PhysicsWorld.create().then((physics: PhysicsWorld) => {
       this.world.attachPhysics(physics);
       this.submarine.collision = physics.createMover(this.submarine.params.collisionRadius, this.submarine.position);
+      this.npcSubmarines.forEach(npc => npc.attachPhysics(physics));
     });
   }
 
