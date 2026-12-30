@@ -189,6 +189,13 @@ export interface Navpoint {
   onLeave?: (navPoint: Navpoint) => void;
 }
 
+/** Something the sonar can detect (e.g. another submarine). SubmarineBody fits this. */
+export interface SonarContact {
+  readonly position: THREE.Vector3;
+  /** Heading in radians (the object looks along -Z rotated by yaw around Y). */
+  readonly yaw: number;
+}
+
 export interface ISceneContainer {
   readonly rendererSize: Size2Immutable;
   readonly camera: THREE.PerspectiveCamera;
@@ -198,6 +205,8 @@ export interface ISceneContainer {
   readonly collidableMeshes: Array<THREE.Object3D>;
   readonly terrainSegments: Array<PerlinTerrain>;
   readonly navpoints: Array<Navpoint>;
+  /** Objects shown on the sonar (other submarines). */
+  readonly sonarContacts: ReadonlyArray<SonarContact>;
   /**
    * Get the absolute ground height at the given world position.
    * @returns The height or NEGATIVE_INFINITY if there is no terrain at this position (yet).

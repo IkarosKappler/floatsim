@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { HUDData, ISceneContainer, Size3Immutable, SonarMode, TweakParams } from "../interfaces";
+import { HUDData, ISceneContainer, Size3Immutable, SonarContact, SonarMode, TweakParams } from "../interfaces";
 import { bounds2size, rotateVertY, rotateVertZ } from "../../utils/Helpers";
 import { CockpitScene } from "./CockpitScene";
 import { TAU } from "../constants";
@@ -24,6 +24,10 @@ import { TAU } from "../constants";
  *    Both are time-based (independent of the frame rate). Points light up when they are
  *    measured and fade until the next pass. Each measured point keeps its world position,
  *    so it moves correctly with the sub between two passes.
+ *    Contacts (other submarines, `sceneContainer.sonarContacts`) are detected the same way: when
+ *    the beam/ping passes them, their position and heading are taken. They are shown there as a
+ *    magenta marker pointing in their heading, with a line down (or up) to the sub's level, and
+ *    fade until the next pass.
  *  - Sonar off: the points are arranged on an idle sphere.
  *
  * @author   Ikaros Kappler
@@ -32,8 +36,21 @@ import { TAU } from "../constants";
  * @modified 2026-12-29 Added the rotating scan beam (sonarScanFrames).
  * @modified 2026-12-29 The sweep is time-based now (sonarSweepTime in seconds).
  * @modified 2026-12-29 Added the "ping" mode (sonarMode, sonarPingTime).
- * @version  1.4.0
+ * @modified 2026-12-30 Added sonar contacts (other submarines).
+ * @version  1.5.0
  */
+
+/** The display of one sonar contact and its last detected state. */
+interface ContactMarker {
+  group: THREE.Group;
+  head: THREE.LineLoop;
+  stalk: THREE.Line;
+  /** World position and heading at the last detection. */
+  position: THREE.Vector3;
+  yaw: number;
+  /** Elapsed time of the last detection (-1 = never detected). */
+  scanTime: number;
+}
 
 export class SonarComponent {
   private readonly cockpitScene: CockpitScene;
@@ -47,6 +64,8 @@ export class SonarComponent {
   private readonly subMarker: THREE.LineLoop;
   private readonly sweepLine: THREE.Line;
   private readonly pingRing: THREE.LineLoop;
+  /** One marker per sonar contact (created on demand). */
+  private readonly contactMarkers: Array<ContactMarker> = [];
   private pointsGeometry: THREE.BufferGeometry;
   /** Number of points the current geometry can hold. */
   private capacity: number = 0;
@@ -85,6 +104,7 @@ export class SonarComponent {
   private static readonly COLOR_FAR = new THREE.Color(0.0, 0.45, 0.55); // Ground far below
   private static readonly COLOR_ABOVE = new THREE.Color(1.0, 0.25, 0.15); // Ground above the sub's level (obstacle!)
   private static readonly COLOR_IDLE = new THREE.Color(0.75, 0.75, 0.75);
+  private static readonly COLOR_CONTACT = new THREE.Color(1.0, 0.35, 1.0);
 
   constructor(cockpitScene: CockpitScene, width: number, height: number) {
     this.cockpitScene = cockpitScene;
@@ -270,6 +290,20 @@ export class SonarComponent {
     const pingEnd = Math.min(pingEndRaw, pingReach + 1e-6);
     const pingWrapEnd = pingEndRaw >= pingReach ? pingEndRaw - pingReach : -1.0;
 
+    /** Did the beam/ping pass the world position (x, z) since the last frame? */
+    const isPassed = (x: number, z: number): boolean => {
+      if (isFullScan) {
+        return true;
+      } else if (mode === "sweep") {
+        let angle = Math.atan2(z - subPosition.z, x - subPosition.x) - sweepStart;
+        angle = ((angle % TAU) + TAU) % TAU; // Normalize to [0, TAU)
+        return angle < sweepDelta;
+      } else {
+        const distance = Math.hypot(x - subPosition.x, z - subPosition.z);
+        return (distance >= pingStart && distance < pingEnd) || distance < pingWrapEnd;
+      }
+    };
+
     for (let row = 0; row < density; row++) {
       for (let col = 0; col < density; col++) {
         const index = row * density + col;
@@ -277,16 +311,7 @@ export class SonarComponent {
         // --- Measure: only the grid cells the beam/ping passed since the last frame ---
         const gridX = startX + col * step;
         const gridZ = startZ + row * step;
-        let isScanned = isFullScan;
-        if (!isScanned && mode === "sweep") {
-          let angle = Math.atan2(gridZ - subPosition.z, gridX - subPosition.x) - sweepStart;
-          angle = ((angle % TAU) + TAU) % TAU; // Normalize to [0, TAU)
-          isScanned = angle < sweepDelta;
-        } else if (!isScanned) {
-          const distance = Math.hypot(gridX - subPosition.x, gridZ - subPosition.z);
-          isScanned = (distance >= pingStart && distance < pingEnd) || distance < pingWrapEnd;
-        }
-        if (isScanned) {
+        if (isPassed(gridX, gridZ)) {
           this.slotWorldX[index] = gridX;
           this.slotWorldZ[index] = gridZ;
           this.slotGroundY[index] = sceneContainer.getGroundDepthAt(gridX, gridZ);
@@ -327,6 +352,8 @@ export class SonarComponent {
     this.pointsGeometry.attributes.position.needsUpdate = true;
     this.pointsGeometry.attributes.color.needsUpdate = true;
 
+    this.updateContacts(sceneContainer.sonarContacts, subPosition, isPassed, now, passTime, range, scale, halfBoxHeight);
+
     if (mode === "sweep") {
       // Advance the beam and draw it at its leading edge
       this.sweepAngle = (sweepStart + sweepDelta) % TAU;
@@ -340,6 +367,80 @@ export class SonarComponent {
     }
     this.sweepLine.visible = mode === "sweep" && passTime > 0.0;
     this.pingRing.visible = mode === "ping" && passTime > 0.0;
+  }
+
+  /**
+   * Take the position of each contact the beam/ping passed this frame and show all contacts at
+   * their last detected position (relative to the current sub position), fading until the next pass.
+   */
+  private updateContacts(
+    contacts: ReadonlyArray<SonarContact>,
+    subPosition: THREE.Vector3,
+    isPassed: (x: number, z: number) => boolean,
+    now: number,
+    passTime: number,
+    range: number,
+    scale: number,
+    halfBoxHeight: number
+  ) {
+    while (this.contactMarkers.length < contacts.length) {
+      const marker = SonarComponent.makeContactMarker();
+      this.contactMarkers.push(marker);
+      this.contentGroup.add(marker.group);
+    }
+    this.contactMarkers.forEach((marker, index) => {
+      const contact = contacts[index];
+      if (!contact) {
+        marker.group.visible = false;
+        return;
+      }
+      if (isPassed(contact.position.x, contact.position.z)) {
+        marker.position.copy(contact.position);
+        marker.yaw = contact.yaw;
+        marker.scanTime = now;
+      }
+      const relX = marker.position.x - subPosition.x;
+      const relY = marker.position.y - subPosition.y;
+      const relZ = marker.position.z - subPosition.z;
+      const isInRange = Math.abs(relX) <= range && Math.abs(relZ) <= range;
+      marker.group.visible = marker.scanTime >= 0 && isInRange;
+      if (!marker.group.visible) {
+        return;
+      }
+      const y = THREE.MathUtils.clamp(relY * scale, -halfBoxHeight, halfBoxHeight);
+      marker.group.position.set(relX * scale, y, relZ * scale);
+      marker.head.rotation.y = marker.yaw;
+      // The stalk goes from the contact to the sub's level
+      const stalk = marker.stalk.geometry.attributes.position as THREE.BufferAttribute;
+      stalk.setXYZ(1, 0, -y, 0);
+      stalk.needsUpdate = true;
+      // Afterglow like the sea floor points, but a bit brighter
+      const age = passTime <= 0.0 ? 0.0 : Math.min(1.0, (now - marker.scanTime) / passTime);
+      const opacity = 1.0 - 0.6 * age;
+      (marker.head.material as THREE.LineBasicMaterial).opacity = opacity;
+      (marker.stalk.material as THREE.LineBasicMaterial).opacity = opacity * 0.6;
+    });
+  }
+
+  /** A contact marker: an arrow head pointing forward (-z) plus a vertical stalk. */
+  private static makeContactMarker(): ContactMarker {
+    const group = new THREE.Group();
+    const headGeometry = new THREE.BufferGeometry();
+    headGeometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, -5.5, 3.5, 0, 4.0, 0, 0, 1.5, -3.5, 0, 4.0], 3));
+    const head = new THREE.LineLoop(
+      headGeometry,
+      new THREE.LineBasicMaterial({ color: SonarComponent.COLOR_CONTACT, transparent: true, linewidth: 2 })
+    );
+    const stalkGeometry = new THREE.BufferGeometry();
+    stalkGeometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    const stalk = new THREE.Line(stalkGeometry, new THREE.LineBasicMaterial({ color: SonarComponent.COLOR_CONTACT, transparent: true }));
+    stalk.frustumCulled = false; // Vertices change every frame
+    head.renderOrder = 1;
+    stalk.renderOrder = 1;
+    group.add(head);
+    group.add(stalk);
+    group.visible = false;
+    return { group, head, stalk, position: new THREE.Vector3(), yaw: 0, scanTime: -1 };
   }
 
   /**
@@ -407,6 +508,7 @@ export class SonarComponent {
       this.subMarker.visible = false;
       this.sweepLine.visible = false;
       this.pingRing.visible = false;
+      this.contactMarkers.forEach(marker => (marker.group.visible = false));
       this.updatePositionsToSphere();
     }
   }

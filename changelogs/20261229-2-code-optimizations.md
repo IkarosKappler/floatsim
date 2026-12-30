@@ -186,4 +186,255 @@ I removed the rollup dev dependencies, and the build still passes (`npm run buil
 
 
 # Prompt
+??? Some cleanup stuff
+
+
+>>
+I removed both:
+
+- **`webpack-shader.config.js`:** deleted with `git rm`. Nothing referenced it, it had no entry or output, and the `webpack-glsl` loader it used isn't installed.
+- **`start-ts`:** removed from package.json. The remaining scripts are `typecheck`, `build`, `build-dev`, `watch`, `copy-libs`, `serve`, `server` and `test`.
+
+`webpack-dev-server` is still listed in `dependencies`, and nothing uses it now. I can uninstall it.
+
+`copy-libs` only runs `shx` with no arguments, so it does nothing and can go too.
+
+
+
+## Prompt
+Remove webpack-dev-server and the copy-libs script
+
+
+>>
+I removed both, and `npm run build` still completes without errors.
+
+- **`webpack-dev-server`:** uninstalled with npm, so it's no longer in package.json or node_modules.
+- **`copy-libs`:** removed from package.json. No `shx` package was listed, so there was nothing else to uninstall.
+
+The scripts left are `typecheck`, `build`, `build-dev`, `watch`, `serve`, `server` and `test`.
+
+
+
+
+## Prompt
+Commit the bundler migration
+
+
+>>
+The bundler migration is fully committed now. You had already committed most of it yourself in `27a6e4f` "Migrating the build pipeline." and `12defaa` "Removing the rollup dependencies.". I committed what was left as `9d7c586` "Removing leftover build tooling after the bundler migration.":
+
+- deleted `webpack-shader.config.js`
+- removed the `start-ts` and `copy-libs` scripts and the `webpack-dev-server` dependency from `package.json`
+
+I left these uncommitted on purpose:
+- your edits to `changelogs/20261229-2-code-optimizations.md`
+- the untracked `dist/favicon-256x256.png` and the files in `screenshots/`
+
+Nothing is pushed; the commits are only on your local branch `20261222_tweaking_game_with_claude`.
+
+
+
+# Prompt
+???
+
+
+>>
+I split the submarine into a body, a controller and a camera rig, in a new folder [src/ts/components/submarine/](src/ts/components/submarine/). The physics and tuning values are unchanged. `npm run build` passes, and a headless test of the running game behaves as before. Nothing is committed yet.
+
+**The three classes**
+- **[SubmarineBody.ts](src/ts/components/submarine/SubmarineBody.ts)** is the boat itself. I used `git mv` from `SubmarineControls.ts`, so its history is kept. It holds the physics state, forces, the speed setting (`setSpeed`), and the ground and surface collision.
+  - It's driven by a plain commands object (strafe, turn, pitch, ballast, boost, turn impulses from the mouse). It knows nothing about the keyboard, mouse or camera, so a future NPC sub can use it with an AI controller.
+  - It keeps two poses: the physical one, which the simulation uses, and `hull`, which adds the visual banking, tilt, rocking and bobbing. An NPC sub's mesh would be attached to `hull`.
+  - `setPose(position, lookAt)` places the boat. This replaces the old "copy the camera's orientation" step.
+- **[SubmarineController.ts](src/ts/components/submarine/SubmarineController.ts)** turns keyboard and mouse input into commands. It also handles the W/S speed steps with key repeat, the `enabled` flag (used when pausing) and `dispose()`.
+- **[SubmarineCameraRig.ts](src/ts/components/submarine/SubmarineCameraRig.ts)** places the camera at the hull pose, with an optional offset. It's (0,0,0) now for the cockpit view; something like (0, 4, 20) would give a chase view.
+
+**Wiring**
+- [SceneContainer.ts](src/ts/components/SceneContainer.ts) now has `submarine`, `controls` and `cameraRig`. Each frame it updates the body with the controller's commands, then moves the camera. `controls.enabled` still works the same for pause and chapter end.
+- [HudDataProvider.ts](src/ts/components/hud/HudDataProvider.ts) reads speed, depth and inclination from the submarine instead of the camera.
+- The speed monitors in the Tweakpane ([main.ts](src/ts/main.ts)) now point at `sceneContainer.submarine`.
+
+**Headless test results**
+- At startup the boat faces Nav A.
+- At set speed 5 it reached about speed 4.2 after 4 seconds, and the HUD showed the same values.
+- Holding A turned it left (yaw +0.69 rad) and it banked into the turn.
+- With the controller disabled, W didn't change the set speed; after re-enabling it, W stepped it up again.
+- The camera stays exactly at the hull position and rotation.
+
+The start screen covers the game in headless mode, so I checked these values rather than the picture.
+
+The fog, sonar, nav points and navigation manager still read `camera.position` as the boat's position. That's correct while the camera sits in the boat, but would be off with a chase offset. If you plan a chase view, they should read `submarine.position` instead.
+
+
+
+## Prompt
+Commit the submarine split
+
+>>
+I committed the submarine split as `d12b614` "Splitting the submarine into body, controller and camera rig." It covers 6 files:
+- the new `submarine/` folder with the three classes; `SubmarineControls.ts` is recorded as a rename to `SubmarineBody.ts`, so its history is kept
+- the updated `SceneContainer.ts`, `HudDataProvider.ts` and `main.ts`
+
+Your changelog edits and the untracked `dist/favicon-256x256.png` and screenshots are still uncommitted. Nothing is pushed.
+
+
+## Prompt
+Switch the fog, sonar and nav points to submarine.position
+
+
+>>
+The fog, sonar and nav points now use the boat's position, `submarine.position`, instead of the camera's. `npm run build` passes.
+
+- **Fog** ([FogHandler.ts](src/ts/components/environment/FogHandler.ts)): the depth-dependent fog colour uses the boat's depth.
+- **Sonar** ([SonarComponent.ts](src/ts/components/cockpit/SonarComponent.ts)): the seabed scan is centred on the boat.
+- **Nav point markers** ([NavpointsFragment.ts](src/ts/components/hud/NavpointsFragment.ts)): distance and height difference are measured from the boat. The marker's place on screen is still calculated from the camera, because that's what the player sees.
+- **Two more** that read `camera.position` for the same reason:
+  - [NavigationManager.ts](src/ts/gamelogic/NavigationManager.ts) now uses the boat's position to detect entering and leaving nav points.
+  - Terrain tile loading in [SceneContainer.ts](src/ts/components/SceneContainer.ts) follows the boat.
+- `ISceneContainer` ([interfaces/index.ts](src/ts/components/interfaces/index.ts)) now has a `submarine` field, so components can get the position without depending on the camera.
+
+To check it, I ran the game headless with a chase-camera offset of 20 units behind and 4 above the boat. The terrain still loaded its 9 tiles and the HUD depth matched the boat's depth, not the camera's. There were no errors.
+
+The only code still reading `camera.position` is the camera rig itself, which sets it. Nothing is committed yet.
+
+
+
+
+
+
+## Prompt
+Commit the switch to submarine.position
+
+>>
+I committed the switch as `2f6e619` "Using submarine.position instead of the camera position." It contains the 6 changed files: fog, sonar, nav point markers, navigation manager, terrain tile loading in `SceneContainer`, and the `submarine` field in `ISceneContainer`.
+
+Your changelog edits and the untracked `dist/favicon-256x256.png` and screenshots are still uncommitted. Nothing is pushed.
+
+
+
+## Prompt
+Now integrate Rapier for the collision handling
+
+>>
+Rapier now handles the submarine's collisions with the seabed and the loaded models. The boat's own physics (thrust, drag, buoyancy, banking) is unchanged; Rapier only stops and slides the movement at obstacles. The build passes, and the headless tests below behave as expected. Nothing is committed.
+
+**How it works**
+- **[PhysicsWorld.ts](src/ts/components/physics/PhysicsWorld.ts)** (new) holds a Rapier world with no gravity.
+  - Each terrain tile becomes a heightfield collider.
+  - Loaded models become static triangle-mesh colliders, built from their actual geometry, so gaps between walls stay open.
+  - The sub is a ball of radius 3 on a moving body. Rapier's movement helper stops it at obstacles and lets it slide along them. The radius matches the old 3-unit ground clearance.
+- **[SubmarineBody.ts](src/ts/components/submarine/SubmarineBody.ts)** uses a small collision interface instead of the old ground-height lookup. When the boat hits something, its velocity bounces off a little (restitution 0.3) and scrapes along the surface. This keeps the old feel but now works in every direction, not just against the floor. The water surface is still a simple height limit.
+- **[GameWorld.ts](src/ts/components/GameWorld.ts)** passes new tiles and models to the physics world. [LevelLoader.ts](src/ts/gamelogic/LevelLoader.ts) registers models through a new `addCollidable()`.
+- **[SceneContainer.ts](src/ts/components/SceneContainer.ts)** loads Rapier asynchronously at startup, as part of the same startup step as the audio setup. Everything created before Rapier is ready gets added afterwards. Until then (a few milliseconds, before you click Start) the sub moves without collisions.
+
+**Test results (headless Chrome)**
+- **Heightfields:** they match the game's own ground lookup to within 0.8 units over 40 random points. The lookup snaps to the nearest grid point, while Rapier interpolates.
+- **Diving:** I started the sub 12 units above the seabed with the ballast set to sink. It settled about 2.7–3 units above the floor and didn't go through.
+- **Ramming a model:** at full speed into the FBX concrete walls, the sub stopped at the wall, with speed about 0 even though the set speed was 10.
+
+**Changes you should know about**
+- **New dependency:** `@dimforge/rapier3d-compat` 0.21.0, added to package.json.
+- **[tsconfig.json](tsconfig.json):** added `skipLibCheck: true`. Rapier's type definitions need TypeScript 5.2 or newer. Only library `.d.ts` files are skipped; your own code is still fully checked. Upgrading TypeScript would be the alternative.
+- **Bundle size:** `floatsim.bundle.js` grew from 1 MB to 5.1 MB, because the compat package embeds the WebAssembly binary as base64 text. The non-compat package would load a separate, smaller `.wasm` file instead, but needs extra webpack configuration. I can switch if load time matters.
+- **Old setting replaced:** `groundClearance` in the submarine's settings is now `collisionRadius`, with new `collisionRestitution` and `collisionFriction` next to it.
+
+**For the NPC submarines later:** each one would get its own collision ball from `physics.createMover()`. Movers collide with each other, with the terrain and with the models.
+
+
+
+
+## Prompt
+Commit the Rapier integration
+
+
+>>
+I committed the Rapier integration as `a5940c9` "Integrating Rapier for the collision handling." It contains 7 files:
+- the new `physics/PhysicsWorld.ts`
+- the changes to `SubmarineBody.ts`, `GameWorld.ts`, `SceneContainer.ts` and `LevelLoader.ts`
+- the new Rapier dependency in `package.json`
+- `skipLibCheck` in `tsconfig.json`
+
+Your changelog edits and the untracked `dist/favicon-256x256.png` and screenshots are still uncommitted. Nothing is pushed.
+
+
+
+
+##  Prompt
+??? Shrink Bundle Rapier
+
+>>
+I switched to the non-compat package (`@dimforge/rapier3d` 0.21.0). The main bundle is back to about 1 MB, and Rapier now loads as a separate download when the game starts. The build passes, and Rapier works in the browser: the heightfield check gives the same results as before. Nothing is committed.
+
+| | raw | gzip |
+|---|---|---|
+| `floatsim.bundle.js` before (compat) | 5.1 MB | ~1.9 MB (estimated) |
+| `floatsim.bundle.js` now | 1.0 MB | 264 KB |
+| `chunks/rapier.js` (new, loaded on demand) | 235 KB | 42 KB |
+| `wasm/<hash>.wasm` (new, loaded on demand) | 2.9 MB | 1.17 MB |
+
+For a compressed download, that's about 1.5 MB total instead of about 1.9 MB. The game's own code no longer waits behind 4 MB of base64 text, and the browser compiles the `.wasm` while it downloads.
+
+**What changed**
+- **[PhysicsWorld.ts](src/ts/components/physics/PhysicsWorld.ts)** loads Rapier with a dynamic `import()`, so webpack splits it into its own chunk. Only types are imported statically. The rest of the code is unchanged.
+- **[webpack.config.js](webpack.config.js)** turns on async WebAssembly. Lazy chunks go to `dist/chunks/` and `.wasm` files to `dist/wasm/`.
+- **[.gitignore](.gitignore)** now also ignores `dist/chunks/` and `dist/wasm/`, since both are build output.
+- **package.json:** `@dimforge/rapier3d-compat` was replaced by `@dimforge/rapier3d`.
+
+**Before you deploy**
+- Your web server has to send `.wasm` files with the MIME type `application/wasm`. Python's `http.server` does, and current Apache and nginx usually do too. If yours doesn't, browsers refuse to load Rapier and the sub has no collisions.
+- Upload the `chunks/` and `wasm/` folders along with `floatsim.bundle.js`.
+
+
+
+# Prompt
+???
+
+
+>>
+I committed the switch as `fec705f` "Switching to the non-compat Rapier package to shrink the bundle." It contains 4 files:
+- `PhysicsWorld.ts`, which now loads Rapier on demand
+- `webpack.config.js`, with async WebAssembly and the `chunks/` and `wasm/` output folders
+- `package.json`, with the new package
+- `.gitignore`, which now also ignores `dist/chunks/` and `dist/wasm/`
+
+Your changelog edits and the untracked `dist/favicon-256x256.png` and screenshots are still uncommitted. Nothing is pushed.
+
+
+
+
+# Prompt
+Add a second NPC submarine that moves and collides
+
+>>
+I added a second, computer-controlled submarine. It patrols a loop between your start position and Nav A, and it collides with you, the seabed and the models. The build passes, and in headless Chrome it moves, avoids the seabed and blocks the player. Nothing is committed.
+
+**New files**
+- **[PatrolController.ts](src/ts/components/submarine/PatrolController.ts):** a simple AI that drives the boat the same way the player's keyboard controller does. It steers towards the next waypoint and slows down for sharp turns. It uses the ballast to hold the waypoint's depth, but never goes lower than 8 units above the seabed.
+- **[NpcSubmarine.ts](src/ts/components/submarine/NpcSubmarine.ts):** combines the submarine physics (`SubmarineBody`), the patrol AI and a model built from primitives. The model is a yellow research sub about 8 units long, with a glass dome, a conning tower, tail fins and two headlamps. Its collision ball has a radius of 3.5 units, slightly larger than the player's 3, because the hull is longer. It also turns a bit more slowly than your boat.
+
+**Changes**
+- **[LevelLoader.ts](src/ts/gamelogic/LevelLoader.ts)** has a new `createNpcSubmarines()`. It places 6 waypoints on a 70-unit circle halfway between your start and Nav A, 20 units above the ground. It also adds a "Submarine" nav point marker, so you can find the boat.
+- **[SceneContainer.ts](src/ts/components/SceneContainer.ts)** holds the NPCs in `npcSubmarines`. Each frame they're updated after the player and before the physics step. They get their collision ball once Rapier has loaded.
+
+**Test results**
+- **Patrol:** in 30 seconds the NPC covered about 74 units at speed 4. It went from waypoint 0 to waypoint 1 and never got closer than 14.7 units to the seabed.
+- **Ramming:** I stopped the NPC and drove into it at full speed. The two boats stopped 7.3 units apart (centre to centre); the two collision balls together are 6.5. The NPC doesn't get pushed away, because Rapier treats both boats as obstacles for each other rather than simulating a push.
+- **Look:** I took screenshots from the side; the second one shows the whole boat with its nav marker.
+
+**One quirk:** while your boat is pressed against an obstacle at a high set speed, the speed display shows about 2 instead of 0. The motor keeps pushing and the collision keeps bouncing the boat back, and the display reads the speed in between. This also happens against the seabed and walls. I can change the speed reading to use the distance actually travelled.
+
+
+
+## Prompt
+Commit the NPC submarine
+
+
+
+
+
+
+
+
+
+
 

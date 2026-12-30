@@ -34,6 +34,7 @@ import {
   Navpoint,
   SceneData,
   Size2Immutable,
+  SonarContact,
   StationData,
   TweakParams,
   UpdateableComponent
@@ -63,6 +64,7 @@ export class SceneContainer implements ISceneContainer {
   readonly cameraRig: SubmarineCameraRig;
   /** Computer controlled submarines. */
   readonly npcSubmarines: Array<NpcSubmarine>;
+  readonly sonarContacts: Array<SonarContact> = [];
   readonly cockpitScene: CockpitScene;
   readonly hud: HudComponent;
   readonly fogHandler: FogHandler;
@@ -164,6 +166,7 @@ export class SceneContainer implements ISceneContainer {
     this.gameLogicManager = new GameLogicManager(this);
     this.messageBox = new MessageBox();
     this.npcSubmarines = this.levelLoader.createNpcSubmarines(this.submarine.position);
+    this.npcSubmarines.forEach(npc => this.sonarContacts.push(npc.body));
     this.levelLoader.load(params).catch((error: any) => {
       console.error("[SceneContainer] Failed to load the level content.", error);
     });
