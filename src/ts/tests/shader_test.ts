@@ -12,6 +12,10 @@ import Stats from "three/examples/jsm/libs/stats.module.js";
 import { PerlinHeightMap } from "../utils/math/PerlinHeightMap";
 import { PerlinTerrain } from "../components/environment/PerlinTerrain";
 import { PerlinTexture } from "../utils/texture/PerlinTexture";
+import { SeabedDetailTextures } from "../utils/texture/SeabedDetailTextures";
+
+// This page lives in dist/tests/
+SeabedDetailTextures.basePath = "../resources/img/textures/seabed-ripples/";
 
 globalThis.addEventListener("load", () => {
   // This page has its own clock (it is not part of the game loop).

@@ -5,13 +5,16 @@
  *
  * @date     2023-03-20
  * @modified 2023-05-03 Refactored to a new class that extends MeshBasicMaterial.
+ * @modified 2026-12-30 Added the sand/ripple detail textures (SeabedDetailTextures).
  * @author   Ikaros Kappler
- * @version  1.1.0
+ * @version  1.2.0
  */
 
 import * as THREE from "three";
 import { TextureData } from "../../components/interfaces";
 import { Caustic_Shader2 } from "./shaders/caustic_shader_material2.glsl";
+import { Seabed_Detail_Shader } from "./shaders/seabed_detail.glsl";
+import { SeabedDetailTextures } from "./SeabedDetailTextures";
 
 export class CausticShaderMaterial2 {
   readonly waterMaterial: THREE.MeshBasicMaterial;
@@ -47,7 +50,9 @@ export class CausticShaderMaterial2 {
       u_time: { type: "f", value: 0 },
       // Is not used by my shader anymore (used in MeshBasicMaterial instead)
       //   u_texture: { type: "t", value: dTex },
-      u_effect_color: { type: "t", value: new THREE.Vector4(0.29, 0.75, 0.89) }
+      u_effect_color: { type: "t", value: new THREE.Vector4(0.29, 0.75, 0.89) },
+      // Sand/ripple detail (shared by all tiles)
+      ...SeabedDetailTextures.getUniforms()
     };
 
     this.waterMaterial = new THREE.MeshBasicMaterial({
@@ -76,16 +81,16 @@ export class CausticShaderMaterial2 {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           "#include <clipping_planes_pars_fragment>",
-          ["#include <clipping_planes_pars_fragment>", Caustic_Shader2.fragment_pars].join("\n")
+          ["#include <clipping_planes_pars_fragment>", Caustic_Shader2.fragment_pars, Seabed_Detail_Shader.fragment_pars].join("\n")
         )
         .replace("#include <dithering_fragment>", ["#include <dithering_fragment>", Caustic_Shader2.fragment].join("\n"));
 
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <clipping_planes_pars_vertex>",
-          ["#include <clipping_planes_pars_vertex>", Caustic_Shader2.vertex_pars].join("\n")
+          ["#include <clipping_planes_pars_vertex>", Caustic_Shader2.vertex_pars, Seabed_Detail_Shader.vertex_pars].join("\n")
         )
-        .replace("#include <fog_vertex>", ["#include <fog_vertex>", Caustic_Shader2.vertex].join("\n"));
+        .replace("#include <fog_vertex>", ["#include <fog_vertex>", Caustic_Shader2.vertex, Seabed_Detail_Shader.vertex].join("\n"));
     };
   }
 

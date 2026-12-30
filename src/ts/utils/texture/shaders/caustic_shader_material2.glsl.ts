@@ -6,9 +6,13 @@
  * This makes it easy to combine it with existing shaders from THREEJS
  * by using the onCompile method with text replacement.
  *
- * @author  Ikaros Kappler
- * @date    2023-05-03
- * @version 1.0.0
+ * The fragment part calls applySeabedDetail() (seabed_detail.glsl.ts): include its
+ * parts, too.
+ *
+ * @author   Ikaros Kappler
+ * @date     2023-05-03
+ * @modified 2026-12-30 Added the sand/ripple detail (seabed_detail.glsl.ts).
+ * @version  1.1.0
  */
 
 const vertex_pars = /* glsl */ `
@@ -124,6 +128,8 @@ const fragment = /* glsl */ `
             // vec4 texture_color = texture2D(u_texture, vUv.xy);
             // Re-use fragment color from shader pipeline
             vec4 texture_color = gl_FragColor;
+            // Sand and ripple detail close to the camera (seabed_detail.glsl.ts)
+            texture_color.rgb = applySeabedDetail(texture_color.rgb);
             vec4 k = vec4(u_time)*u_speed;
             // Use the xz-coordinated to view from top
             k.xy = vec2(vposition.x, vposition.z) * u_zoom;
