@@ -115,7 +115,7 @@ export class LevelLoader {
   private makeModelCallback(placement: ModelPlacement): (loadedObject: THREE.Object3D) => void {
     return (loadedObject: THREE.Object3D) => {
       this.world.addVisibleBoundingBox(loadedObject);
-      this.world.collidableMeshes.push(loadedObject);
+      this.world.addCollidable(loadedObject);
       this.sceneContainer.addNavpoint({
         id: placement.navpointId,
         position: loadedObject.position,

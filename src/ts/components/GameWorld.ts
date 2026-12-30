@@ -1,9 +1,13 @@
 /**
  * The 3D world: the scene, its lights, the endless sea floor and collision lookups.
  *
- * @author  Ikaros Kappler
- * @date    2026-12-29
- * @version 1.0.0
+ * Terrain tiles and collidable models are passed on to the PhysicsWorld (Rapier) once
+ * it is attached; objects added earlier are added then.
+ *
+ * @author   Ikaros Kappler
+ * @date     2026-12-29
+ * @modified 2026-12-30 Pass terrain tiles and collidable models to the PhysicsWorld.
+ * @version  1.1.0
  */
 
 import * as THREE from "three";
@@ -11,6 +15,7 @@ import { PerlinTerrain } from "./environment/PerlinTerrain";
 import { TerrainManager } from "./environment/TerrainManager";
 import { SceneData, Size3Immutable } from "./interfaces";
 import { FrameInfo } from "./GameLoop";
+import { PhysicsWorld } from "./physics/PhysicsWorld";
 
 export class GameWorld {
   readonly scene: THREE.Scene;
@@ -22,6 +27,10 @@ export class GameWorld {
   readonly terrainManager: TerrainManager;
   /** The terrain tile at the world origin (generated right away, objects are placed on it). */
   readonly centerTerrain: PerlinTerrain;
+  /** Collision detection; null until attached (Rapier loads asynchronously). */
+  physics: PhysicsWorld | null = null;
+  /** Loaded models the sub collides with (also in collidableMeshes). */
+  private readonly collidableObjects: Array<THREE.Object3D> = [];
 
   constructor(sceneData: SceneData) {
     this.scene = new THREE.Scene();
@@ -41,6 +50,7 @@ export class GameWorld {
       (tile: PerlinTerrain) => {
         this.terrainSegments.push(tile);
         this.collidableMeshes.push(tile.mesh);
+        this.physics?.addTerrain(tile);
       }
     );
     // The center tile is needed right away (objects are placed on it). The 8 adjacent
@@ -98,6 +108,22 @@ export class GameWorld {
     } else {
       return Number.NEGATIVE_INFINITY;
     }
+  }
+
+  /**
+   * Make a (static) object collidable. Call it after the object got its final position and size.
+   */
+  addCollidable(object: THREE.Object3D) {
+    this.collidableMeshes.push(object);
+    this.collidableObjects.push(object);
+    this.physics?.addStaticObject(object);
+  }
+
+  /** Attach the physics world and add all terrain tiles and collidable objects created so far. */
+  attachPhysics(physics: PhysicsWorld) {
+    this.physics = physics;
+    this.terrainSegments.forEach(tile => physics.addTerrain(tile));
+    this.collidableObjects.forEach(object => physics.addStaticObject(object));
   }
 
   /** Add a wireframe box around the object (debug helper). */

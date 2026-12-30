@@ -9,6 +9,7 @@
  *  - submarine/        the player's boat: SubmarineBody (physics), SubmarineController
  *                      (keyboard/mouse) and SubmarineCameraRig (camera follows the hull)
  *  - LevelLoader       models, nav buoys, nav points, geometer, chapter
+ *  - PhysicsWorld      collisions (Rapier); loaded asynchronously, the sub moves freely until then
  *
  * The public fields and methods are kept, so other components can keep using them.
  *
@@ -49,6 +50,7 @@ import { GameLoop, FrameInfo } from "./GameLoop";
 import { GameWorld } from "./GameWorld";
 import { HudDataProvider } from "./hud/HudDataProvider";
 import { LevelLoader } from "../gamelogic/LevelLoader";
+import { PhysicsWorld } from "./physics/PhysicsWorld";
 
 export class SceneContainer implements ISceneContainer {
   readonly scene: THREE.Scene;
@@ -121,7 +123,6 @@ export class SceneContainer implements ISceneContainer {
       minPitch: this.tweakParams.minShipUpAngle,
       maxPitch: this.tweakParams.maxShipUpAngle
     });
-    this.submarine.getGroundHeight = (x: number, z: number) => this.getGroundDepthAt(x, z);
     this.submarine.setPose(new THREE.Vector3(275, 75 + this.sceneData.initialDepth, 275), this.levelLoader.targetPositionA);
     this.controls = new SubmarineController(this.submarine, this.renderer.domElement);
     this.cameraRig = new SubmarineCameraRig(this.camera, this.submarine.hull);
@@ -171,6 +172,8 @@ export class SceneContainer implements ISceneContainer {
     this.registerFrameSystems(updateables);
 
     this.initializationPromise = Promise.all([
+      // Collisions (Rapier is a WebAssembly module and loads asynchronously)
+      this.initializePhysics(),
       // Start rendering
       Promise.resolve().then(() => this.gameLoop.start()),
       // Only after the "Start" button was hit (user interaction) audio can play.
@@ -225,6 +228,7 @@ export class SceneContainer implements ISceneContainer {
         this.stats.update();
         updateables.forEach(updateable => updateable.update(frame.elapsedTime, frame.deltaTime));
         this.world.update(frame, this.submarine.position);
+        this.world.physics?.step();
       })
       .add("hudData", () => {
         // Update before the HUD is drawn, so the HUD shows this frame's state.
@@ -335,6 +339,13 @@ export class SceneContainer implements ISceneContainer {
   /** @see GameWorld.addVisibleBoundingBox */
   addVisibleBoundingBox(object: THREE.Object3D, color?: THREE.ColorRepresentation) {
     this.world.addVisibleBoundingBox(object, color);
+  }
+
+  private initializePhysics(): Promise<void> {
+    return PhysicsWorld.create().then((physics: PhysicsWorld) => {
+      this.world.attachPhysics(physics);
+      this.submarine.collision = physics.createMover(this.submarine.params.collisionRadius, this.submarine.position);
+    });
   }
 
   private initializeAudio(): Promise<void> {

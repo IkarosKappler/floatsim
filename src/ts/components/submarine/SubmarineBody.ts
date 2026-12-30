@@ -23,6 +23,10 @@
  *    the nose as well. All of these use under-damped springs so they
  *    overshoot slightly and settle.
  *  - The hull self-rights (pitch slowly returns to level when not steering).
+ *  - Collisions are delegated to a SubmarineCollision (Rapier, see PhysicsWorld): the
+ *    movement stops at obstacles and slides along them; the velocity then bounces off
+ *    a little and scrapes. Without one the boat moves freely. The water surface is a
+ *    simple height limit.
  *
  * Two poses are kept:
  *  - `position`, `yaw`, `pitch`: the physical state (used for the simulation).
@@ -33,7 +37,8 @@
  * @author   Ikaros Kappler
  * @date     2026-12-22
  * @modified 2026-12-30 Split SubmarineControls into SubmarineBody, SubmarineController and SubmarineCameraRig.
- * @version  2.0.0
+ * @modified 2026-12-30 Collisions via SubmarineCollision (Rapier) instead of a ground height lookup.
+ * @version  2.1.0
  */
 
 import * as THREE from "three";
@@ -80,8 +85,21 @@ export interface SubmarineParams {
   inclinationDamping: number;
   idleWobble: number; // Amplitude of the idle rocking
   // Collision
-  groundClearance: number;
+  collisionRadius: number; // Radius of the collision ball (keeps this distance to obstacles)
+  collisionRestitution: number; // Bounce off obstacles [0..1]
+  collisionFriction: number; // Scraping friction along obstacles (1/s)
   surfaceLevel: number;
+}
+
+/**
+ * Moves the submarine's collision shape through the world (implemented by PhysicsWorld's KinematicMover).
+ */
+export interface SubmarineCollision {
+  /**
+   * Compute how far the boat can move from `from` by `desired`; writes the reached position to `target`.
+   * @returns true if an obstacle was hit.
+   */
+  move(from: THREE.Vector3, desired: THREE.Vector3, target: THREE.Vector3): boolean;
 }
 
 /**
@@ -130,8 +148,8 @@ class Spring {
 export class SubmarineBody {
   readonly params: SubmarineParams;
 
-  /** Optional: returns the ground height at (x,z) or -Infinity if unknown. */
-  getGroundHeight: ((x: number, z: number) => number) | null = null;
+  /** Optional: the collision handling. Without it the boat moves freely (except for the water surface). */
+  collision: SubmarineCollision | null = null;
 
   /** The visible pose (physical pose plus visual inclination and heave). */
   readonly hull: THREE.Object3D = new THREE.Object3D();
@@ -161,6 +179,9 @@ export class SubmarineBody {
   private readonly _right = new THREE.Vector3();
   private readonly _up = new THREE.Vector3();
   private readonly _accel = new THREE.Vector3();
+  private readonly _desired = new THREE.Vector3();
+  private readonly _reached = new THREE.Vector3();
+  private readonly _normal = new THREE.Vector3();
   private readonly _euler = new THREE.Euler(0, 0, 0, "YXZ");
   private readonly _bodyQuat = new THREE.Quaternion();
   private readonly _matrix = new THREE.Matrix4();
@@ -201,7 +222,9 @@ export class SubmarineBody {
       inclinationStiffness: 6.0,
       inclinationDamping: 2.6,
       idleWobble: 0.012,
-      groundClearance: 3.0,
+      collisionRadius: 3.0,
+      collisionRestitution: 0.3,
+      collisionFriction: 2.0,
       surfaceLevel: -1.0,
       ...(params || {})
     };
@@ -318,9 +341,7 @@ export class SubmarineBody {
     accel.addScaledVector(this._up, -(p.verticalDragLinear * vU + p.verticalDragQuadratic * vU * Math.abs(vU)));
 
     this.velocity.addScaledVector(accel, dt);
-    this.position.addScaledVector(this.velocity, dt);
-
-    this.resolveCollisions(dt);
+    this.moveAndCollide(dt);
 
     // ---- Visual inclination ----
     const forwardAccel = (vF - this.lastForwardSpeed) / dt;
@@ -343,23 +364,41 @@ export class SubmarineBody {
     this.updateHull(wobblePitch, wobbleRoll, heave);
   }
 
-  /** Soft collision with the ground and the water surface. */
-  private resolveCollisions(dt: number) {
+  /**
+   * Move by velocity * dt. If the collision handling stops (part of) the movement, the
+   * velocity into the obstacle bounces off a little and the rest scrapes along it.
+   */
+  private moveAndCollide(dt: number) {
     const p = this.params;
-    const position = this.position;
-    if (this.getGroundHeight) {
-      const ground = this.getGroundHeight(position.x, position.z);
-      const minY = ground + p.groundClearance;
-      if (isFinite(minY) && position.y < minY) {
-        position.y += (minY - position.y) * Math.min(1.0, 10.0 * dt);
-        if (this.velocity.y < 0) this.velocity.y *= -0.3; // Bump off the ground
-        this.velocity.x *= 1.0 - Math.min(1.0, 2.0 * dt); // Scraping friction
-        this.velocity.z *= 1.0 - Math.min(1.0, 2.0 * dt);
+    const desired = this._desired.copy(this.velocity).multiplyScalar(dt);
+    // The water surface is a plain height limit (no collider).
+    desired.y = Math.min(desired.y, p.surfaceLevel - this.position.y);
+
+    if (!this.collision) {
+      this.position.add(desired);
+    } else {
+      const reached = this._reached;
+      const hit = this.collision.move(this.position, desired, reached);
+      if (hit) {
+        // The blocked part of the movement points into the obstacle: use it as the contact normal.
+        const normal = this._normal.subVectors(desired, reached).add(this.position);
+        if (normal.lengthSq() > 1e-12) {
+          normal.normalize().negate();
+          const intoObstacle = this.velocity.dot(normal);
+          if (intoObstacle < 0) {
+            this.velocity.addScaledVector(normal, -(1.0 + p.collisionRestitution) * intoObstacle);
+          }
+          // Scraping friction on the velocity along the obstacle
+          const along = this.velocity.dot(normal);
+          const friction = Math.min(1.0, p.collisionFriction * dt);
+          this.velocity.multiplyScalar(1.0 - friction).addScaledVector(normal, along * friction);
+        }
       }
+      this.position.copy(reached);
     }
-    if (position.y > p.surfaceLevel) {
-      position.y = p.surfaceLevel;
-      if (this.velocity.y > 0) this.velocity.y = 0;
+
+    if (this.position.y >= p.surfaceLevel - 1e-6 && this.velocity.y > 0) {
+      this.velocity.y = 0;
     }
   }
 
