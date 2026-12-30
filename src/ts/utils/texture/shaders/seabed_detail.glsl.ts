@@ -7,6 +7,9 @@
  * material has no lights); only the brightness *relative* to the flat terrain is used, so
  * the base texture's own height shading is kept.
  *
+ * On top of that, a depth gradient darkens the valleys and brightens the elevations
+ * (needs the terrain's world y range, see SeabedDetailTextures.setHeightRange).
+ *
  * Requires `varying vec3 vposition` (world position) to be declared before this code.
  *
  * The distance to the camera is computed in the vertex shader from the view space position:
@@ -14,7 +17,8 @@
  *
  * @author  Ikaros Kappler
  * @date    2026-12-30
- * @version 1.0.0
+ * @modified 2026-12-30 Added the depth gradient.
+ * @version 1.1.0
  */
 
 const vertex_pars = /* glsl */ `
@@ -45,6 +49,12 @@ const fragment_pars = /* glsl */ `
         uniform vec3 u_detail_light_dir;
         // Average color of the sand texture (the tint is relative to it)
         uniform vec3 u_detail_mean_color;
+        // Depth gradient: dark in the valleys, bright on the elevations. The world y range of
+        // the terrain (the gradient is off while min >= max) and the brightness factors at its ends.
+        uniform float u_detail_height_min;
+        uniform float u_detail_height_max;
+        uniform float u_detail_height_dark;
+        uniform float u_detail_height_light;
 
         varying vec3 vWorldNormal;
         varying float vCameraDistance;
@@ -57,7 +67,19 @@ const fragment_pars = /* glsl */ `
             return normalize(n * t.z + vec3(1.0, 0.0, 0.0) * t.x + vec3(0.0, 0.0, -1.0) * t.y);
         }
 
-        vec3 applySeabedDetail(vec3 baseColor) {
+        // Brightness factor by the depth (world y) of the sea floor.
+        float seabedHeightShade() {
+            float range = u_detail_height_max - u_detail_height_min;
+            if (range <= 0.0) {
+                return 1.0;
+            }
+            float t = clamp((vposition.y - u_detail_height_min) / range, 0.0, 1.0);
+            return mix(u_detail_height_dark, u_detail_height_light, t);
+        }
+
+        vec3 applySeabedDetail(vec3 color) {
+            // The depth gradient applies at any distance (no visible change when coming closer)
+            vec3 baseColor = color * seabedHeightShade();
             float fade = (1.0 - smoothstep(u_detail_fade_near, u_detail_fade_far, vCameraDistance)) * u_detail_ready;
             if (fade <= 0.0) {
                 return baseColor;

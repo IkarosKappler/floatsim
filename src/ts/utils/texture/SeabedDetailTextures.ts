@@ -25,6 +25,16 @@ export class SeabedDetailTextures {
     return SeabedDetailTextures.sharedUniforms;
   }
 
+  /**
+   * Set the world y range of the sea floor for the depth gradient: the lowest possible
+   * point gets the dark factor, the highest the light one.
+   */
+  static setHeightRange(minY: number, maxY: number) {
+    const uniforms = SeabedDetailTextures.getUniforms();
+    uniforms.u_detail_height_min.value = minY;
+    uniforms.u_detail_height_max.value = maxY;
+  }
+
   private static createUniforms(): Record<string, THREE.IUniform> {
     const uniforms: Record<string, THREE.IUniform> = {
       u_detail_color: { value: null },
@@ -37,7 +47,12 @@ export class SeabedDetailTextures {
       u_detail_fade_far: { value: 180.0 },
       // Same direction as the scene's directional light (see GameWorld)
       u_detail_light_dir: { value: new THREE.Vector3(100, 100, 50).normalize() },
-      u_detail_mean_color: { value: new THREE.Color(0.8, 0.72, 0.58) }
+      u_detail_mean_color: { value: new THREE.Color(0.8, 0.72, 0.58) },
+      // Depth gradient (off until setHeightRange is called)
+      u_detail_height_min: { value: 0.0 },
+      u_detail_height_max: { value: 0.0 },
+      u_detail_height_dark: { value: 0.01 }, //0.55 },
+      u_detail_height_light: { value: 2.5 } // 1.35 }
     };
 
     const loader = new THREE.TextureLoader();
