@@ -23,7 +23,15 @@ module.exports = (_env, argv) => ({
   },
   output: {
     path: path.resolve(__dirname, "dist"),
-    filename: "[name].js"
+    filename: "[name].js",
+    // Lazily loaded chunks (Rapier) and WebAssembly modules
+    chunkFilename: "chunks/[name].js",
+    webassemblyModuleFilename: "wasm/[modulehash].wasm"
+  },
+
+  // Rapier (@dimforge/rapier3d) imports its .wasm file as a module.
+  experiments: {
+    asyncWebAssembly: true
   },
   devtool: "source-map",
 

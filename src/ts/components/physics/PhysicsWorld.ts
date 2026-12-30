@@ -11,21 +11,27 @@
  *    Other (moving) submarines can later be added the same way; movers collide with each other.
  *
  * Rapier is a WebAssembly module: create the world with the async `PhysicsWorld.create()`.
+ * It is loaded on demand (webpack puts it into a separate chunk plus a .wasm file), so
+ * only types are imported statically here.
  *
  * @author  Ikaros Kappler
  * @date    2026-12-30
  * @version 1.0.0
  */
 
-import RAPIER from "@dimforge/rapier3d-compat";
+import type * as RapierModule from "@dimforge/rapier3d";
+import type { Collider, KinematicCharacterController, RigidBody, World } from "@dimforge/rapier3d";
 import * as THREE from "three";
 import { PerlinTerrain } from "../environment/PerlinTerrain";
 import { SubmarineCollision } from "../submarine/SubmarineBody";
 
+/** The Rapier module, set by PhysicsWorld.create(). */
+let RAPIER: typeof RapierModule;
+
 export class PhysicsWorld {
-  readonly world: RAPIER.World;
-  private readonly terrainColliders: Map<PerlinTerrain, RAPIER.Collider> = new Map();
-  private readonly objectColliders: Map<THREE.Object3D, RAPIER.Collider> = new Map();
+  readonly world: World;
+  private readonly terrainColliders: Map<PerlinTerrain, Collider> = new Map();
+  private readonly objectColliders: Map<THREE.Object3D, Collider> = new Map();
 
   private constructor() {
     this.world = new RAPIER.World({ x: 0.0, y: 0.0, z: 0.0 });
@@ -33,7 +39,7 @@ export class PhysicsWorld {
 
   /** Load the Rapier WebAssembly module and create an empty world. */
   static async create(): Promise<PhysicsWorld> {
-    await RAPIER.init();
+    RAPIER ??= await import(/* webpackChunkName: "rapier" */ "@dimforge/rapier3d");
     return new PhysicsWorld();
   }
 
@@ -129,12 +135,12 @@ export class PhysicsWorld {
  */
 export class KinematicMover implements SubmarineCollision {
   readonly radius: number;
-  private readonly world: RAPIER.World;
-  private readonly body: RAPIER.RigidBody;
-  private readonly collider: RAPIER.Collider;
-  private readonly controller: RAPIER.KinematicCharacterController;
+  private readonly world: World;
+  private readonly body: RigidBody;
+  private readonly collider: Collider;
+  private readonly controller: KinematicCharacterController;
 
-  constructor(world: RAPIER.World, radius: number, position: THREE.Vector3) {
+  constructor(world: World, radius: number, position: THREE.Vector3) {
     this.world = world;
     this.radius = radius;
     this.body = world.createRigidBody(

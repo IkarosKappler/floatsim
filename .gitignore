@@ -13,3 +13,5 @@ dist/thirdparty/
 dist/**/*.bundle.js
 dist/**/*.bundle.js.map
 dist/**/*.bundle.js.LICENSE.txt
+dist/chunks/
+dist/wasm/
